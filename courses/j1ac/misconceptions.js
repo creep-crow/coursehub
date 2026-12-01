@@ -1,0 +1,92 @@
+CourseHub.data("j1ac").misconceptions = [
+  {
+    id: "M-AC-BEZOUT-CONV", courseId: "j1ac",
+    titleZh: "裴蜀等式的逆命题", titleEn: "Reversing Bézout’s lemma",
+    buggyRuleZh: "只要整数线性组合 ax + by 等于正整数 h，h 就是 a、b 的最大公因数。",
+    buggyRuleEn: "Any positive integer h written as ax + by with integer coefficients is the hcf of a and b.",
+    corruptsNodeIds: ["j1ac:ch5:02cf69b1"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2017-18:Section B · Questions 6–9"],
+    scope: "Inferring the hcf from a single integer linear combination", exemptions: [],
+    counterexampleZh: "6×1 + 10×1 = 16，而最大公因数是 2。等式只保证最大公因数整除 16；若组合等于 1，才能直接断定互素。",
+    counterexampleEn: "6×1 + 10×1 = 16, yet hcf(6,10) = 2. The hcf divides 16. A combination equal to 1 does certify coprimality.",
+    examinerNote: "2017–18 Q6(b) tests the direction of the implication.",
+    verifierSignature: "Identifies h as the hcf solely because h is a positive linear combination.", kappa: 0.4
+  },
+  {
+    id: "M-AC-COPRIME-DROP", courseId: "j1ac",
+    titleZh: "平方乘积中的互素条件", titleEn: "The coprimality condition for square products",
+    buggyRuleZh: "两个正整数的乘积是完全平方数，就能断定两个因子都是完全平方数。",
+    buggyRuleEn: "If a product of two positive integers is a square, each factor is a square.",
+    corruptsNodeIds: ["j1ac:ch5:b2f62c52"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2025-26:Question 1 (a)–(d)"],
+    scope: "Square products of positive integers", exemptions: [],
+    counterexampleZh: "2×8 = 16，但 2 和 8 都不是平方数。两因子互素时，每个素因子的指数只来自其中一个因子。",
+    counterexampleEn: "2×8 = 16, although neither factor is a square. Coprimality would place each prime’s entire exponent in a single factor.",
+    examinerNote: "2025–26 Q1(b)(ii) asks for a concrete counterexample.",
+    verifierSignature: "Infers two squares from a square product without establishing coprimality.", kappa: 0.35
+  },
+  {
+    id: "M-AC-MOD-DIV", courseId: "j1ac",
+    titleZh: "同余消去时保留原模数", titleEn: "Keeping the modulus after cancellation",
+    buggyRuleZh: "同余式两边有相同因子时，约去它后总能沿用原模数。",
+    buggyRuleEn: "A common factor on both sides of a congruence can always be cancelled at the original modulus.",
+    corruptsNodeIds: ["j1ac:ch6:757c0db4"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2022-23:Section A · Question 1 (a)–(e)"],
+    scope: "Cancelling c in cx ≡ cy modulo n", exemptions: [],
+    counterexampleZh: "2×4 ≡ 2×1 (mod 6)，但 4 与 1 模 6 不同余。约去 2 后模数是 6/hcf(2,6) = 3。",
+    counterexampleEn: "2×4 ≡ 2×1 (mod 6), yet 4 and 1 differ by 3. Cancellation gives modulus 6/hcf(2,6) = 3.",
+    examinerNote: "Lemma 6.14 and 2022–23 Q1(b) require retaining every solution at the original modulus.",
+    verifierSignature: "Cancels a nonunit without reducing the modulus, losing residue classes.", kappa: 0.45
+  },
+  {
+    id: "M-AC-INSUFF-FACTORS-3-4", courseId: "j1ac",
+    titleZh: "整除 24 所需的素因子重数", titleEn: "Counting the factors needed for divisibility by 24",
+    buggyRuleZh: "证明一个整数同时是 3 和 4 的倍数，就证明了它是 24 的倍数。",
+    buggyRuleEn: "Showing that 3 and 4 both divide an integer establishes divisibility by 24.",
+    corruptsNodeIds: ["j1ac:ch6:c3550705", "j1ac:ch5:b2f62c52"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2025-26:Question 1 (a)–(d)"],
+    scope: "Factor counting in divisibility proofs", exemptions: [],
+    counterexampleZh: "12 同时被 3 和 4 整除，却不能被 24 整除。四个连续整数中，一个是 4 的倍数，另一个偶数补足第三个因子 2。",
+    counterexampleEn: "12 is divisible by both 3 and 4, yet 24 does not divide 12. In four consecutive integers, the second even number supplies the extra factor of 2 alongside the multiple of 4.",
+    examinerNote: "2025–26 Q1(d) feedback identifies proofs that established only factors 3 and 4.",
+    verifierSignature: "Concludes 24 divides the product after accounting for only two factors of 2.", kappa: 0.35
+  },
+  {
+    id: "M-AC-QUANT-DIST", courseId: "j1ac",
+    titleZh: "全称量词下的变量可以取相同值", titleEn: "Repeated values under universal quantifiers",
+    buggyRuleZh: "检验对所有 x、y、z 成立的关系时，只需考虑两两不同的取值。",
+    buggyRuleEn: "To test a relation for all x, y and z, it suffices to consider triples of distinct elements.",
+    corruptsNodeIds: ["j1ac:ch1:c5ed55b1"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2021-22:Section A · Question 2 (a)–(d)"],
+    scope: "Universal quantification in tests of transitivity", exemptions: [],
+    counterexampleZh: "在只有一条边 uv 的简单无向图中，u 与 v 相邻，v 与 u 也相邻，但 u 与自身不相邻。取 (u,v,u) 即推翻传递性。",
+    counterexampleEn: "In the simple graph consisting of one edge uv, u is adjacent to v and v to u. The missing loop at u makes (u,v,u) a witness against transitivity.",
+    examinerNote: "2021–22 Q2(d)(ii) feedback flags the assumption that the vertices must be distinct.",
+    verifierSignature: "Discards a valid quantified tuple solely because two entries coincide.", kappa: 0.3
+  },
+  {
+    id: "M-CONV-N0-BLEED", courseId: "j1ac",
+    titleZh: "把零列入 J1AC 的自然数集", titleEn: "Including zero in the J1AC natural numbers",
+    buggyRuleZh: "题目写 n ∈ ℕ 时，可以直接取 n = 0。",
+    buggyRuleEn: "Zero is an admissible witness whenever a J1AC statement quantifies over ℕ.",
+    corruptsNodeIds: ["j1ac:ch1:8540d964", "j1ac:ch2:7b20bdcd"], interferesAcross: ["mfc"],
+    manifestedInExamIds: [], scope: "Unqualified ℕ in the J1AC notes", exemptions: [],
+    counterexampleZh: "按定义 1.1，每个 n ∈ ℕ 都满足 n ≥ 1。要给出 n = 0 这个取值，定义域须包含零，例如 ℕ₀。",
+    counterexampleEn: "By Definition 1.1 every n in ℕ satisfies n ≥ 1. Using n = 0 requires a domain containing zero, such as ℕ₀.",
+    examinerNote: "J1AC §1.1 fixes the domain used in the induction principle in §2.1.",
+    verifierSignature: "Uses zero as a member of the unqualified J1AC set ℕ.", kappa: 0.2
+  },
+  {
+    id: "M-AC-MERSENNE-CONV", courseId: "j1ac",
+    titleZh: "梅森素数定理的逆命题", titleEn: "Reversing the Mersenne prime implication",
+    buggyRuleZh: "只要指数 p 是素数，2 的 p 次方减 1 就一定是素数。",
+    buggyRuleEn: "Every prime exponent p makes 2^p − 1 prime.",
+    corruptsNodeIds: ["j1ac:ch4:ebdcdefb"], interferesAcross: [],
+    manifestedInExamIds: ["j1ac:exam:2025-26:Question 1 (a)–(d)"],
+    scope: "Primality of Mersenne numbers", exemptions: [],
+    counterexampleZh: "11 是素数，而 2¹¹ − 1 = 2047 = 23×89。定理 4.8 的逆否命题从梅森数为素数推出指数为素数。",
+    counterexampleEn: "11 is prime, yet 2¹¹ − 1 = 2047 = 23×89. The contrapositive of Theorem 4.8 starts from primality of the Mersenne number and establishes primality of its exponent.",
+    examinerNote: "2025–26 Q1(b)(iii–iv) tests the two directions separately.",
+    verifierSignature: "Treats primality of the exponent as sufficient for primality of 2^p − 1.", kappa: 0.3
+  }
+];

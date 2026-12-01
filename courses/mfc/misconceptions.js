@@ -1,0 +1,90 @@
+CourseHub.data("mfc").misconceptions = [
+  {
+    id: "M-MFC-QUANT-FLIP", courseId: "mfc",
+    titleZh: "先固定邻域，再选择误差", titleEn: "Choosing one neighbourhood for every tolerance",
+    buggyRuleZh: "证明连续时，要先选定一个 δ > 0，使这个邻域能满足随后给出的每一个 ε > 0。",
+    buggyRuleEn: "Continuity requires one fixed δ > 0 whose neighbourhood works for every subsequent ε > 0.",
+    corruptsNodeIds: ["mfc:ch3:c34ffb54", "mfc:ch3:adec9b7c"], interferesAcross: ["sas"],
+    manifestedInExamIds: ["mfc:exam:2020-21:Question 1 (a)–(e) & Official Feedback"],
+    scope: "Order of the tolerance and neighbourhood quantifiers", exemptions: [],
+    counterexampleZh: "f(x)=x 在 0 连续，给定 ε 可取 δ=ε。若先固定 δ，再取 x=δ/2 和 ε=δ/4，就有 |x|<δ 而 |f(x)−f(0)|>ε。",
+    counterexampleEn: "For f(x)=x at 0, each ε admits δ=ε. For any δ fixed in advance, choose x=δ/2 and ε=δ/4. Then |x|<δ while |f(x)−f(0)|>ε.",
+    examinerNote: "2020–21 Q1(a) feedback records the same ε,δ reversal in the uniform continuity definition.",
+    verifierSignature: "Chooses a single positive δ before universally quantifying over ε.", kappa: 0.4
+  },
+  {
+    id: "M-MFC-CANCEL-DOM", courseId: "mfc",
+    titleZh: "约分后把删去的点补回定义域", titleEn: "Restoring a missing point after cancellation",
+    buggyRuleZh: "分式约去公因子后，原函数自动在该因子的零点取得化简式的值。",
+    buggyRuleEn: "Cancelling a factor automatically defines the original function at the zeros of that factor.",
+    corruptsNodeIds: ["mfc:ch1:e72b5693", "mfc:ch3:b45ac632", "mfc:ch4:6bf7aad0"], interferesAcross: [],
+    manifestedInExamIds: [], scope: "Domains of rational functions and their derivatives", exemptions: [],
+    counterexampleZh: "(x²−1)/(x−1) 在 x≠1 时等于 x+1。它在 1 处的极限为 2，但原式在 1 处无定义，也就没有该点的导数。",
+    counterexampleEn: "(x²−1)/(x−1) agrees with x+1 for x≠1. Its limit at 1 is 2. The original function has neither a value nor a derivative there.",
+    examinerNote: "Example 1.34 and Remark 4.28 retain domain restrictions through algebraic simplification.",
+    verifierSignature: "Assigns a function value or derivative at an excluded point solely by cancellation.", kappa: 0.35
+  },
+  {
+    id: "M-MFC-LHOP-HYP", courseId: "mfc",
+    titleZh: "跳过未定式检查就使用洛必达法则", titleEn: "Applying L’Hôpital’s rule without checking the form",
+    buggyRuleZh: "只要分母趋于零，就可以把分子分母分别求导来求商的极限。",
+    buggyRuleEn: "A denominator tending to zero is sufficient reason to differentiate numerator and denominator in a limit.",
+    corruptsNodeIds: ["mfc:ch5:d6f98e92", "mfc:ch5:0de2c28d"], interferesAcross: [],
+    manifestedInExamIds: ["mfc:exam:2023-24:Question 1 (a)–(f)"], scope: "Quotient limits under Theorem 5.6", exemptions: [],
+    counterexampleZh: "当 x→0⁺ 时，(1+x)/x = 1/x+1 → +∞，机械地分别求导却得到 1。原商的形式为 1/0⁺，并非 0/0。",
+    counterexampleEn: "As x→0⁺, (1+x)/x = 1/x+1 tends to +∞. Dividing the derivatives gives 1. The original form is 1/0⁺, so the 0/0 hypothesis fails.",
+    examinerNote: "2023–24 Q1(f) feedback requires justification for using the rule. Check the form, punctured differentiability, nonzero denominator derivative and derivative-ratio limit (§5.2).",
+    verifierSignature: "Replaces a quotient by the quotient of derivatives when the original form is determinate.", kappa: 0.4
+  },
+  {
+    id: "M-CONV-N0-BLEED", courseId: "mfc",
+    titleZh: "从 MFC 的自然数集中删去零", titleEn: "Dropping zero from the MFC natural numbers",
+    buggyRuleZh: "MFC 中 ℕ 与正整数集 ℤ₊ 相同，因此 min ℕ = 1。",
+    buggyRuleEn: "In MFC, ℕ equals the positive integers ℤ₊, so its minimum is 1.",
+    corruptsNodeIds: ["mfc:ch1:88561806"], interferesAcross: ["j1ac", "sas"],
+    manifestedInExamIds: ["mfc:exam:Wk1 · Sem 1:Part A · Warm-Up"],
+    scope: "Unqualified ℕ in the MFC notes", exemptions: [],
+    counterexampleZh: "0 ∈ ℕ 且 0 ∉ ℤ₊，所以 min ℕ = 0，而 min ℤ₊ = 1。题目若明确写 n ≥ 1，则仍须遵守这个限制。",
+    counterexampleEn: "Zero belongs to ℕ and lies outside ℤ₊, so min ℕ = 0 and min ℤ₊ = 1. An explicit index restriction such as n ≥ 1 still applies.",
+    examinerNote: "Week 1 Seminar 1 asks directly about zero in the course’s number sets.",
+    verifierSignature: "Excludes 0 from ℕ solely by importing the positive-integer convention.", kappa: 0.2
+  },
+  {
+    id: "M-CONV-LOG-BLEED", courseId: "mfc",
+    titleZh: "把无下标的 log 当成常用对数", titleEn: "Reading unqualified log as base ten",
+    buggyRuleZh: "MFC 讲义中的 log 没写底数时，以 10 为底。",
+    buggyRuleEn: "An unqualified log in the MFC notes takes base ten.",
+    corruptsNodeIds: ["mfc:ch5:2d62dabd", "mfc:ch5:c8d09886"], interferesAcross: [],
+    manifestedInExamIds: [], scope: "Unqualified log on the positive reals in MFC", exemptions: [],
+    counterexampleZh: "log 是 exp 的反函数，因此 log(e)=1；若以 10 为底，取值为 1 的自变量是 10。显式写出的底数按下标解释。",
+    counterexampleEn: "Here log is the inverse of exp, so log(e)=1. The base-ten logarithm takes the value 1 at 10. An explicit base subscript selects that base.",
+    examinerNote: "The manifest’s logarithm convention and Example 5.3 give (log x)′ = 1/x.",
+    verifierSignature: "Evaluates unqualified log(10) as 1 or inserts a base-ten derivative factor.", kappa: 0.2
+  },
+  {
+    id: "M-MFC-CONT-DIFF", courseId: "mfc",
+    titleZh: "从连续性反推可导性", titleEn: "Inferring differentiability from continuity",
+    buggyRuleZh: "函数只要在一点连续，在该点就必有导数。",
+    buggyRuleEn: "Continuity of a function at a point guarantees a derivative there.",
+    corruptsNodeIds: ["mfc:ch4:e3816e98"], interferesAcross: [],
+    manifestedInExamIds: ["mfc:exam:2025-26:Question 1 (a)–(d)"],
+    scope: "The converse of Theorem 4.7 at an interior point", exemptions: [],
+    counterexampleZh: "|x| 在 0 连续，但差商 |h|/h 从左边趋于 −1，从右边趋于 1，故导数不存在。",
+    counterexampleEn: "The function |x| is continuous at 0. Its difference quotient |h|/h has left limit −1 and right limit 1, so the derivative does not exist.",
+    examinerNote: "2025–26 Q1(c) feedback identifies continuity alone as an invalid justification for differentiability.",
+    verifierSignature: "Offers continuity as the sole proof that a derivative exists.", kappa: 0.3
+  },
+  {
+    id: "M-MFC-SQUEEZE-SIGN", courseId: "mfc",
+    titleZh: "双侧夹逼时忽略乘数符号", titleEn: "Ignoring the sign in a two-sided squeeze",
+    buggyRuleZh: "在零点两侧，都可以把 −1 ≤ g(x) ≤ 1 直接乘以 x 并保持不等号方向。",
+    buggyRuleEn: "On both sides of zero, multiplying −1 ≤ g(x) ≤ 1 by x preserves both inequality signs.",
+    corruptsNodeIds: ["mfc:ch1:23c22758", "mfc:ch3:b45ac632"], interferesAcross: [],
+    manifestedInExamIds: ["mfc:exam:2023-24:Question 3 (a), (c), (d) & Official Feedback"],
+    scope: "Bounding an oscillating factor near a two-sided limit", exemptions: [],
+    counterexampleZh: "令 g 恒为 0。对任意 x<0，所谓下界 −x 已经大于 0。由 |g(x)|≤1 可得 |xg(x)|≤|x|，这个估计在两侧都成立。",
+    counterexampleEn: "Take g identically zero. For every x<0 the proposed lower bound −x exceeds 0. The estimate |xg(x)|≤|x| follows from |g(x)|≤1 and works on both sides.",
+    examinerNote: "2023–24 Q3(a)(ii) feedback identifies missing absolute values in a two-sided squeeze proof.",
+    verifierSignature: "Uses −x and x as ordered bounds on a domain containing negative x.", kappa: 0.3
+  }
+];

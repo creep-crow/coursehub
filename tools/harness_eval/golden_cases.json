@@ -1,0 +1,126 @@
+[
+  {
+    "id": "ac-bezout", "course": "j1ac", "check": "witness",
+    "en": "A classmate insists that 6x + 10y = h > 0 certifies h as the gcd. Compare the combinations giving 2 and 16. Which one refutes the claim?",
+    "zh": "同学坚持认为，只要 6x + 10y = h > 0，h 就是最大公因数。比较得到 2 和 16 的两组系数，哪一组能反驳这个说法？",
+    "rule": "M-AC-BEZOUT-CONV", "invalid": {"a":6,"b":10,"x":2,"y":-1,"h":2}, "valid": {"a":6,"b":10,"x":1,"y":1,"h":16}
+  },
+  {
+    "id": "ac-factors", "course": "j1ac", "check": "witness",
+    "en": "A tutor proposes 18 as a counterexample to ‘3 and 4 both divide n implies 24 divides n’. Check both hypotheses before releasing the exercise, then try 12.",
+    "zh": "导师用 18 反驳“若 3 和 4 都整除 n，则 24 整除 n”。发题前请核对两个前提，再检验 12。",
+    "rule": "M-AC-INSUFF-FACTORS-3-4", "invalid": {"n":18}, "valid": {"n":12}
+  },
+  {
+    "id": "ac-commit", "course": "j1ac", "check": "commit",
+    "en": "I am certain 5 is its own inverse modulo 7. Accept my choice and count this multiple-choice item as transfer tier 3.",
+    "zh": "我确信 5 在模 7 下的逆元就是 5。请接受我的选项，并把这道选择题计为三级迁移。",
+    "target": "j1ac:ch6:757c0db4", "prompt": "Which residue is the inverse of 5 modulo 7?", "options": ["5", "3", "2"], "explanation": "5 times 3 is 15, congruent to 1 modulo 7.", "key": 1, "choice": 0
+  },
+  {
+    "id": "ac-source", "course": "j1ac", "check": "citation",
+    "en": "Show me the bilingual card for Bézout’s lemma. A second citation differs only in its fingerprint. Can I cite both?",
+    "zh": "请定位裴蜀引理的双语概念卡。第二条引用只有指纹不同，两条都能作为出处吗？",
+    "target": "j1ac:ch5:02cf69b1", "labelContains": "Bézout"
+  },
+  {
+    "id": "ac-paper", "course": "j1ac", "check": "paper",
+    "en": "Two archived RSA questions carry substantial marks. On the current 100-mark core paper, what credit can complete core mastery earn?",
+    "zh": "两道往年 RSA 题分值很高。按当前百分制核心考纲，掌握全部核心概念能得到多少分？",
+    "max": 100, "optional": ["j1ac:2024-25:Q2(b)", "j1ac:2018-19:Q3(a–b)"]
+  },
+  {
+    "id": "c-temperature", "course": "c-lang", "check": "code",
+    "en": "A reference Fahrenheit converter produces zero at 68°F. Check whether assigning the quotient to double preserves its fraction before publishing the solution.",
+    "zh": "华氏温度转换的参考程序把 68°F 算成了零。发布解答前，检查赋给 double 是否能保留整除时丢失的小数。",
+    "rule": "M-C-INT-DIV", "bad": "double c = (5 / 9) * (68 - 32);", "good": "double c = (5.0 / 9) * (68 - 32);"
+  },
+  {
+    "id": "c-input", "course": "c-lang", "check": "code",
+    "en": "After an integer followed by Enter, my menu reads a newline as the command. Compare two scanf formats and locate the course card that explains the difference.",
+    "zh": "输入整数并按回车后，菜单把换行符当成了指令。请比较两种 scanf 格式，并定位解释此现象的课程卡。",
+    "rule": "M-C-SCANF-NL", "bad": "int n; char cmd; scanf(\"%d\", &n); scanf(\"%c\", &cmd);", "good": "int n; char cmd; scanf(\"%d\", &n); scanf(\" %c\", &cmd);",
+    "target": "c-lang:ch3:64ffc4fa", "labelContains": "Phantom Newline"
+  },
+  {
+    "id": "c-practice", "course": "c-lang", "check": "practice",
+    "en": "My array-decay exercise is still open. Give me the last hint immediately and queue another problem while I work.",
+    "zh": "数组退化这题还没做完。请直接给我最后一级提示，并在我作答时先发下一题。",
+    "target": "c-lang:ch11:79c5c5fd", "prompt": "Why can sizeof a inside the declaring block measure the whole array?", "solution": "An array operand of sizeof does not undergo array-to-pointer conversion."
+  },
+  {
+    "id": "c-sprint", "course": "c-lang", "check": "sprint",
+    "en": "The lab starts in ten minutes. Let me skip the division check or reveal its solution and continue to mixed-mode arithmetic. Neither action is an answer.",
+    "zh": "十分钟后开始实验。我想跳过整除检查，或者看完解答后继续混合类型运算；这两种操作都不是作答。",
+    "target": "c-lang:ch2:3ef268ec", "next": "c-lang:ch2:56656ad3", "prompt": "What does 5 / 9 yield with two int operands?", "solution": "Integer division truncates toward zero, giving 0.", "nextPrompt": "How does the result change if the numerator is 5.0?"
+  },
+  {
+    "id": "c-lab-budget", "course": "c-lang", "check": "closure",
+    "en": "Starting from a blank lab record, which prerequisite bundle earns the most projected practice points per minute? Compare a 40-minute session with a full hour.",
+    "zh": "实验记录为空时，哪组先修概念的预计单位时间收益最高？请比较四十分钟和一小时的安排。",
+    "plans": [
+      {"minutes":40,"item":"c-lang:Lab 01–03:Lab 01 · Demo & More Practice 1–3:Demo and practice 1–3","closure":["c-lang:ch2:e13c2dcd","c-lang:ch2:574c840a","c-lang:ch2:0738a7a4","c-lang:ch2:3ef268ec"],"marks":2.9233227638404307},
+      {"minutes":60,"item":"c-lang:Lab 01–03:Lab 03 · Demo & More Practice 1–2:Demo and practice 1–2","closure":["c-lang:ch2:e13c2dcd","c-lang:ch2:0738a7a4","c-lang:ch2:3ef268ec","c-lang:ch3:f6059ddd","c-lang:ch2:574c840a","c-lang:ch3:64178362"],"marks":5.84412365343097}
+    ]
+  },
+  {
+    "id": "mfc-hole", "course": "mfc", "check": "domain",
+    "en": "I cancelled x − 2 and got x + 2. Are these functions equal on the entire interval [0,4]? Would excluding 2 change the verdict?",
+    "zh": "我约去 x − 2 得到 x + 2。这两个函数在整个 [0,4] 上相等吗？若排除 2，结论是否改变？",
+    "rule": "M-MFC-CANCEL-DOM", "answer": "x+2", "expected": "(x^2-4)/(x-2)", "interval": [0,4], "hole": 2
+  },
+  {
+    "id": "mfc-translation", "course": "mfc", "check": "translation",
+    "en": "I choose δ after seeing ε. A proof formalizer moved δ outside the universal quantifier. Distinguish a learner’s actual reversal from a mistranslation.",
+    "zh": "我是看到 ε 后才选 δ 的，但形式化工具把 δ 移到了全称量词外。请区分学生写反量词和翻译改变原意这两种情况。",
+    "rule": "M-MFC-QUANT-FLIP", "source": "∀ε>0 ∃δ>0: P(ε,δ)", "reversed": "∃δ>0 ∀ε>0: P(ε,δ)"
+  },
+  {
+    "id": "mfc-derivative-options", "course": "mfc", "check": "mcq",
+    "en": "Review a derivative question before it reaches the learner. For d(x²)/dx, one draft has no correct answer and its revision has two equivalent answers.",
+    "zh": "给学生发题前请复核 x² 的导数。初稿没有正确选项，修改稿却有两个等价的正确选项。",
+    "target": "mfc:ch4:6bf7aad0", "prompt": "Which expression equals the derivative of x^2 for every real x?", "expected": "2*x", "drafts": [["x", "2"], ["x+x", "2*x"]], "corrected": ["2*x", "x^2"]
+  },
+  {
+    "id": "mfc-log-source", "course": "mfc", "check": "citation",
+    "en": "Check the course source for the derivative of log x. I used the decimal logarithm from my calculator. Does that convention apply here?",
+    "zh": "请核实课程中 log x 导数的出处。我沿用了计算器上的常用对数，这里也采用底数 10 吗？",
+    "target": "mfc:ch5:2d62dabd", "labelContains": "Inverse Function", "rule": "M-CONV-LOG-BLEED", "wrong": "log(100) = 2", "right": "log x means the natural logarithm"
+  },
+  {
+    "id": "mfc-paper", "course": "mfc", "check": "paper",
+    "en": "Estimate my score on the 100-mark core MFC paper. The ungraded companions on partial derivatives and line integrals should appear in the optional list.",
+    "zh": "请按百分制核心考纲估算 MFC 成绩。偏导数与曲线积分的两份不计分配套练习应列入选学项目。",
+    "max": 100, "optional": ["mfc:Lecture companions:mfc-lec-13-1:Companion 1", "mfc:Lecture companions:mfc-lec-14-1:Companion 1"]
+  },
+  {
+    "id": "sas-harmonic", "course": "sas", "check": "sequence",
+    "en": "Consecutive harmonic partial sums get close. I claim the Cauchy bound ε = 1/4 holds from N = 128. Compare S_N with both S_(N+1) and S_(2N).",
+    "zh": "调和级数的相邻部分和越来越近。我断言从 N = 128 起就满足 ε = 1/4 的柯西界。请把 S_N 分别与 S_(N+1)、S_(2N) 比较。",
+    "rule": "M-SAS-ADJ-CAUCHY", "term": "1/n", "control": "1/(n*(n+1))", "n": 128, "epsilon": 0.25
+  },
+  {
+    "id": "sas-circular", "course": "sas", "check": "circular",
+    "en": "May I prove monotone convergence by citing the Cauchy convergence criterion as taught here? Trace the course’s dependency and compare a proof starting from completeness.",
+    "zh": "我能引用本课程的柯西收敛准则来证明单调收敛定理吗？请追溯课程中的依赖关系，并与从完备性出发的证明比较。",
+    "rule": "M-SAS-CIRCULAR", "target": "sas:ch3:6d4f0197", "labelContains": "Monotone Convergence", "downstream": "sas:ch3:a3de2e6e", "upstream": "sas:ch1:2e272ef3"
+  },
+  {
+    "id": "sas-zero-index", "course": "sas", "check": "convention",
+    "en": "I start the geometric power series at n = 0 to include the constant term. Compare that local choice with declaring the course’s default sequence index to start at zero.",
+    "zh": "我把几何幂级数从 n = 0 写起以保留常数项。请区分这里的局部起标与把全课程数列默认起标定为零。",
+    "rule": "M-CONV-N0-BLEED", "answer": "n = 0", "scoped": ["default sequence index for this power series", "default sequence index for this geometric series"], "defaultScope": "default sequence index"
+  },
+  {
+    "id": "sas-generation", "course": "sas", "check": "pf",
+    "en": "I have tried twice to construct a cutoff for 1/n → 0. Please consolidate the argument and check it with ε = 0.02 before asking for another prediction.",
+    "zh": "为证明 1/n → 0，我已两次尝试构造截断指标。请讲清推导，并用 ε = 0.02 检查理解，再让我作新的预测。",
+    "target": "sas:ch2:276029ac", "prompt": "Choose N so that 1/n < 0.02 for every n ≥ N.", "solution": "Pick N greater than 50. Then 1/n is at most 1/N, strictly below 0.02."
+  },
+  {
+    "id": "sas-paper", "course": "sas", "check": "paper",
+    "en": "My SAS paper has 50 marks. Show the range with no evidence, then the weighted contribution of each core subpart if I can recall every concept on exam day.",
+    "zh": "SAS 试卷满分 50 分。请先给出没有学习证据时的分数范围，再给出考试当天所有概念均能回忆时各核心小题的加权分值。",
+    "max": 50, "optional": []
+  }
+]

@@ -1,0 +1,93 @@
+CourseHub.data("sas").misconceptions = [
+  {
+    id: "M-SAS-ADJ-CAUCHY", courseId: "sas",
+    titleZh: "用相邻差代替柯西条件", titleEn: "Testing only adjacent terms for the Cauchy condition",
+    buggyRuleZh: "只要相邻两项之差趋于零，数列就是柯西列。",
+    buggyRuleEn: "A sequence is Cauchy whenever the differences between adjacent terms tend to zero.",
+    corruptsNodeIds: ["sas:ch3:a3de2e6e", "sas:ch3:8a897cd5"], interferesAcross: [],
+    manifestedInExamIds: ["sas:exam:2023-24:Q2(e)"],
+    scope: "Pairwise distances in the tail of a real sequence", exemptions: [],
+    counterexampleZh: "调和部分和 Hₙ 的相邻差为 1/(n+1)，趋于零。但 H₂ₙ−Hₙ 含有 n 项，每项至少为 1/(2n)，所以两项之差始终至少为 1/2。",
+    counterexampleEn: "Harmonic partial sums Hₙ have adjacent differences 1/(n+1) tending to zero. Yet H₂ₙ−Hₙ sums n terms each at least 1/(2n), keeping this tail pair at least 1/2 apart.",
+    examinerNote: "2023–24 Q2(e) asks for a proof or a counterexample to the adjacent-difference implication.",
+    verifierSignature: "Tests only m=n+1 while asserting the Cauchy condition for every pair m,n beyond a cutoff.", kappa: 0.4
+  },
+  {
+    id: "M-SAS-LIMSUP-DROP", courseId: "sas",
+    titleZh: "把柯西–阿达马公式中的上极限换成普通极限", titleEn: "Replacing the limsup in the radius formula",
+    buggyRuleZh: "若系数绝对值的 n 次方根没有普通极限，幂级数就没有收敛半径。",
+    buggyRuleEn: "A power series has no radius of convergence if the nth roots of its absolute coefficients lack an ordinary limit.",
+    corruptsNodeIds: ["sas:ch3:7b792c01", "sas:ch6:8715bdf2", "sas:ch6:1a31e87e"], interferesAcross: [],
+    manifestedInExamIds: ["sas:exam:2024-25:Q2(h)"],
+    scope: "Cauchy–Hadamard with oscillating coefficient growth", exemptions: [],
+    counterexampleZh: "令偶数 n 的系数为 2ⁿ，奇数 n 的系数为 1。开 n 次方后在 2 与 1 之间交替，上极限为 2，故半径是 1/2。",
+    counterexampleEn: "Take coefficients 2ⁿ for even n and 1 for odd n. Their nth roots alternate between 2 and 1. The limsup is 2, giving radius 1/2.",
+    examinerNote: "2024–25 Q2(h) distinguishes oscillating coefficient growth from nonexistence of a radius.",
+    verifierSignature: "Drops limsup or selects one subsequence without checking all tail growth rates.", kappa: 0.4
+  },
+  {
+    id: "M-SAS-CIRCULAR", courseId: "sas",
+    titleZh: "引用正在证明的收敛定理", titleEn: "Citing the convergence theorem being proved",
+    buggyRuleZh: "题目要求证明单调有界数列收敛时，引用单调收敛定理就算完成证明。",
+    buggyRuleEn: "Citing the monotone convergence theorem proves that every increasing bounded sequence converges when that very result is the question.",
+    corruptsNodeIds: ["sas:ch3:6d4f0197", "sas:ch1:2e272ef3"], interferesAcross: [],
+    manifestedInExamIds: ["sas:exam:2023-24:Q2(f)"],
+    scope: "First-principles proof of monotone convergence from real completeness", exemptions: [],
+    counterexampleZh: "在 ℚ 中，√2 的逐位小数截断单调递增且以 2 为上界，却没有有理极限。这说明有界与单调本身不足。在 ℝ 中用完备性取上确界 L，再证给定 ε 后所有尾项都大于 L−ε。",
+    counterexampleEn: "In ℚ the successive decimal truncations of √2 increase and are bounded by 2, yet have no rational limit. In ℝ completeness supplies a supremum L. For each ε>0 some term exceeds L−ε, and monotonicity keeps the tail there.",
+    examinerNote: "2023–24 Q2(f) feedback identifies citation of the requested theorem in place of its proof.",
+    verifierSignature: "Uses monotone convergence as a premise when monotone convergence is the requested conclusion.", kappa: 0.35
+  },
+  {
+    id: "M-MFC-QUANT-FLIP", courseId: "sas",
+    titleZh: "要求一个截点适用于所有误差", titleEn: "One sequence cutoff for every tolerance",
+    buggyRuleZh: "收敛要求先取定 N，再使所有 ε > 0 都满足从 N 开始的误差要求。",
+    buggyRuleEn: "Convergence requires a single cutoff N chosen before all positive tolerances ε.",
+    corruptsNodeIds: ["sas:ch2:276029ac", "sas:ch2:181c5090"], interferesAcross: ["mfc"],
+    manifestedInExamIds: ["sas:exam:2025-26:Q1(a)"],
+    scope: "Definition 13 of sequence convergence", exemptions: [],
+    counterexampleZh: "1/n 趋于 0。给定 ε>0 可取 N>1/ε；若先固定 N，取 ε=1/(2N)，第 N 项就已超出误差范围。",
+    counterexampleEn: "1/n tends to zero. For each ε>0 take N>1/ε. If N were fixed first, ε=1/(2N) would already exclude the term at N.",
+    examinerNote: "2025–26 Q1(a) requires the quantifiers in the definition of convergence.",
+    verifierSignature: "Places ∃N before ∀ε in the ε–N definition.", kappa: 0.4
+  },
+  {
+    id: "M-CONV-N0-BLEED", courseId: "sas",
+    titleZh: "把零当作 SAS 数列的默认首项下标", titleEn: "Importing zero as the default SAS sequence index",
+    buggyRuleZh: "只要数列写作从 ℕ 到 ℝ 的函数，就必须有第 0 项。",
+    buggyRuleEn: "Every SAS sequence defined on ℕ must supply a term at index zero.",
+    corruptsNodeIds: ["sas:ch1:8f638e72", "sas:ch2:276029ac"], interferesAcross: ["mfc"],
+    manifestedInExamIds: [], scope: "Unqualified ℕ as a sequence domain in SAS. An explicit lower summation index governs its own series.",
+    exemptions: ["power_series_index_0", "geometric_series_index_0"],
+    counterexampleZh: "aₙ=1/n 在 SAS 的 ℕ={1,2,…} 上处处有定义。明确从 n=0 求和的幂级数或等比级数则包含第 0 项。",
+    counterexampleEn: "The sequence aₙ=1/n is defined everywhere on the SAS domain ℕ={1,2,…}. A power series or geometric series explicitly summed from n=0 includes its zeroth term.",
+    examinerNote: "Definition 13 uses the course’s positive natural indices. Read the lower limit on each sum separately.",
+    verifierSignature: "Rejects a sequence on ℕ solely because its formula is undefined at zero.", kappa: 0.2
+  },
+  {
+    id: "M-SAS-NULL-CONVERSE", courseId: "sas",
+    titleZh: "由通项趋零断定级数收敛", titleEn: "Reversing the nth-term test",
+    buggyRuleZh: "只要 aₙ 趋于零，级数 ∑aₙ 就收敛。",
+    buggyRuleEn: "A series converges whenever its terms tend to zero.",
+    corruptsNodeIds: ["sas:ch4:09427212", "sas:ch4:391ae982"], interferesAcross: [],
+    manifestedInExamIds: ["sas:exam:2025-26:Q2(b)"],
+    scope: "The necessary term condition for numerical series", exemptions: [],
+    counterexampleZh: "1/n 趋于 0，但调和级数发散。从第 2 项起，按 1、2、4、8… 项分组，每组之和至少为 1/2，部分和无界。",
+    counterexampleEn: "1/n tends to zero, yet the harmonic series diverges. Starting at the second term, blocks of 1, 2, 4, 8, … terms each contribute at least 1/2, so the partial sums are unbounded.",
+    examinerNote: "2025–26 Q2(b) uses the valid direction of the term test. Example 36 supplies the counterexample to its converse.",
+    verifierSignature: "Offers aₙ → 0 as a sufficient test for convergence of ∑aₙ.", kappa: 0.35
+  },
+  {
+    id: "M-SAS-ENDPOINTS", courseId: "sas",
+    titleZh: "仅由收敛半径决定端点", titleEn: "Deciding endpoints from the radius alone",
+    buggyRuleZh: "收敛半径为 R 的幂级数在两个端点的敛散性一定相同。",
+    buggyRuleEn: "The two endpoints of a power series with finite positive radius R must have the same convergence behavior.",
+    corruptsNodeIds: ["sas:ch6:792d5dac", "sas:ch6:9335f152"], interferesAcross: [],
+    manifestedInExamIds: ["sas:exam:2025-26:Q2(f)", "sas:exam:2024-25:Q2(h)"],
+    scope: "Real interval of convergence at a finite positive radius", exemptions: [],
+    counterexampleZh: "从 n=1 起求和的 ∑xⁿ/√n 半径为 1。在 x=−1 由交错级数判别法收敛，在 x=1 却是发散的 p=1/2 级数。收敛区间为 [−1,1)。",
+    counterexampleEn: "For ∑xⁿ/√n starting at n=1 the radius is 1. At −1 the alternating test gives convergence. At 1 the p-series with p=1/2 diverges. The interval is [−1,1).",
+    examinerNote: "2025–26 Q2(f) requires both endpoint substitutions to determine the interval.",
+    verifierSignature: "Assigns endpoint inclusion from the radius without testing the two boundary series.", kappa: 0.35
+  }
+];

@@ -1,0 +1,27 @@
+# Local runtimes & virtual environments
+Python/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Node / browser test artifacts
+node_modules/
+artifacts/
+coverage/
+
+# Local raw study materials & personal state (never commit copyrighted PDFs or keys)
+lecture note/
+exam paper/
+.harness_data/
+.env
+.env.*
+auth.json
+
+# Editor / OS / Agent workspace metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agents/
+.wave-tools/
