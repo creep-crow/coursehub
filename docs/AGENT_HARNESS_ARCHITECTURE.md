@@ -1,9 +1,9 @@
 # Agent Harness 架构设计（修订版）
 
-> 状态：**设计定稿，待实施**（2026-11-13）
+> 历史设计定稿于 2026-11-13。第 1–12 节保留当时的方案、分期计划与待决事项。
 > 范围：为 CourseHub 增加可接入 OpenAI 兼容 API 的实时 AI 教学层。
 > 参照：Eero Alvar《Agent Harness for Learning Things》与开源项目 `amosblomqvist/learnharness`（AGPL-3.0，本项目只借鉴方法与架构，不复制其代码）。
-> 本文档合并了初版方案与其审核结论（见第 9 节），是第一期实施的唯一依据。
+> 当前发布页的模块及加载顺序见[第 13 节](#13-当前实现与模块索引)。学习模型、策略门控、手写作答与备考预测见[认知科学与学习工程设计](COGNITIVE_SCIENCE_DESIGN.md)。
 
 ---
 
@@ -398,3 +398,21 @@ Practitioner 会话（不点名出题、最小提示、前置隔离、本地判�
 | `graph.js` 的生成工作量 | j1ac 先行试点 | 每门课需要一轮"提取 + 独立核对" |
 | KaTeX 依赖 CDN | 保持现状 | 离线时公式无法渲染；若需要可改为本地托管 |
 | 复算沙盒在 Windows 下的隔离强度 | 只做超时、输出上限和临时目录 | 标准库无法实现真正的进程隔离，文档中如实说明 |
+
+---
+
+## 13. 当前实现与模块索引
+
+发布页通过 `defer` 依序加载脚本，课程包则按需载入。下表自上而下、每行从左至右列出页面中的脚本顺序，同一行按职责归组。先看哪一层，取决于要追踪的是作答记录、教学动作，还是页面上显示的数字。[页面入口](../index.html) · [认知科学与学习工程设计](COGNITIVE_SCIENCE_DESIGN.md)
+
+| 加载顺序 | 脚本 | 职责 |
+| --- | --- | --- |
+| 1–5 | `assets/vendor/katex/katex.min.js` → `assets/vendor/katex/contrib/auto-render.min.js` → `assets/core/hub.js` → `courses/registry.js` → `assets/core/app.js` | 本地公式渲染、课程注册与按需加载、基础页面与路由。 |
+| 6–9 | `themes.js` → `prompts.js` → `sanitize.js` → `citations.js` | 从此行起均在 `assets/harness/`。依次提供主题、角色与工具契约、渲染净化、引用解析。 |
+| 10–12 | `learner_model.js` → `policy.js` → `verifier.js` | 估计掌握与记忆、选择教学策略与校验工具门控、检查可复核题目与作答。[模型](../assets/harness/learner_model.js) · [策略](../assets/harness/policy.js) · [核验](../assets/harness/verifier.js) |
+| 13–16 | `store.js` → `llm.js` → `view.js` → `agent.js` | 持久化会话与证据，调用模型，为页面与模型分别投影会话，再调度诊断、讲授、练习和作答。[证据存储](../assets/harness/store.js) · [会话运行时](../assets/harness/agent.js) |
+| 17–20 | `knowledge.js` → `exam_planner.js` → `graph_ui.js` → `sketchpad.js` | 从已完成对话提取候选命题供确认，推算考试日得分和复习闭包，展示图谱，记录与导出手写笔迹。[命题提取](../assets/harness/knowledge.js) · [规划](../assets/harness/exam_planner.js) · [手写](../assets/harness/sketchpad.js) |
+| 21–26 | `ui_mathpad.js` → `ui_modals.js` → `ui_dock.js` → `ui_workbench.js` → `ui_shell.js` → `ui.js` | 数学输入、对话框、作答坞、推演与练习工作台、外壳，最后由 UI 入口装配。[作答坞](../assets/harness/ui_dock.js) · [工作台](../assets/harness/ui_workbench.js) |
+| 27–28 | `exam_planner_ui.js` → `course_bridge.js` | 将日期和时间预算接入规划器；将课程卡片、浏览、实验及自评事件接入学习状态和锚定会话。[备考页面](../assets/harness/exam_planner_ui.js) · [课程桥接](../assets/harness/course_bridge.js) |
+
+追踪一道题时，可以从课程的 `graph.js`、`misconceptions.js` 和 `exam_blueprint.js` 查到概念、错规则与考试条目的稳定 ID，再沿 `agent` 或 `course_bridge` 查证据如何写入，最后通过 `learner_model` 和 `exam_planner` 复算页面显示。开头的 MFC 学习者示例提供了带题目、假设和中间值的完整演算。[设计指南](COGNITIVE_SCIENCE_DESIGN.md)

@@ -15,9 +15,27 @@
   - `J1SAS` — **数列与级数**（Sequences and Series）：6 章实数完备性、级数判敛与幂级数精讲 + 6 个分析可视化实验室 + 证明漏洞诊断与真题精解。
 - **可插拔 AI 助教工作台（Optional LearnHarness AI Tutor）**：
   - 按 **Probe（诊断边界）→ Plan（依赖规划）→ Teach（单步推演）→ Practice（无剧透提取练习）→ Graph（概念依赖与命题图谱）** 推进学习，并支持划词**旁路追问（Side Ask）**。
+  - **手写草稿板（Sketchpad）**可用来写证明、画图或保留中间步骤。支持 25%–400% 缩放、平移和展开书写，也可拖动下边缘调整内嵌画板高度。
   - 支持接入任意 OpenAI 兼容接口（DeepSeek、SiliconFlow、OpenAI、Ollama、LM Studio、本地网关等），未配置 API Key 时对原课程站点零影响。
 - **本地安全网关与代码/数学复算沙盒（Optional Local Proxy & Verifier）**：
   - 仅依赖 Python 3.10+ 标准库的 `tools/harness_server.py`，将 API Key 隔离保存在系统用户目录（不进浏览器存储、不进仓库），并可选开启 `gcc` / `g++` / `Python + SymPy` 真实编译与数学复算校验（`lh_verify`）。
+
+---
+
+## 认知科学与学习工程设计 · Cognitive Science & Learning Engineering
+
+在《数列与级数》里试一次**无提示提取练习**。遇到“通项趋于零，级数就一定收敛吗？”时，先选把握度，再在草稿板上写出理由。若你有九成把握答“是”，试着写出调和级数的前几项。它的通项趋于零，部分和却无界。这个反例说明通项趋于零只是收敛的必要条件。下次遇到陌生级数，试着在题目给出方法名称前，自己选一个判别法。这个例子展示的是练习方式，实际题目由助教生成。
+
+| 学习机制 | 设计原理与实际行为 | 实现 |
+| --- | --- | --- |
+| 先修关系与诊断 | 同一路径的前提须同时满足（AND），不同路径可择一（OR）。模型计算已学集合的内、外边界，工作台展示外边界中可接着学的概念。模型也提供按预期信息增益选择贝叶斯探针的函数，实际诊断由助教沿先修链提问。 | [学习模型](assets/harness/learner_model.js) · [工作台](assets/harness/ui_workbench.js) · [诊断提示](assets/harness/prompts.js) |
+| 间隔复习与间接证据 | 21 个系数的 FSRS 式模型根据作答和间隔估计回忆概率。通过一道题可给相关先修概念部分复习信用。浏览章节或操作实验室只增加少量掌握概率，每个概念的被动增量累计上限为 +0.10。 | [记忆模型](assets/harness/learner_model.js) · [课程事件](assets/harness/course_bridge.js) |
+| 信心校准 | 工作台用分箱 Brier 分数和平均偏差对照自报把握度与作答结果。在深度模式中，把握度至少 75% 却未通过的作答可触发误解反驳策略。 | [校准面板](assets/harness/ui_workbench.js) · [策略选择](assets/harness/policy.js) |
+| 错误规则与课程约定 | 模型跟踪反复出现的错误推理规则（mal-rules），区分再次犯错与成功避开错误。助教提示要求遵守当前课程的符号约定，例如 J1AC 的自然数从 1 开始，MFC 从 0 开始。 | [错误规则示例](courses/j1ac/misconceptions.js) · [学习模型](assets/harness/learner_model.js) · [课程约定提示](assets/harness/prompts.js) |
+| 教学支架与独立提取 | 策略可选择先示范再逐步留白、先尝试再讲解（productive failure）、撤去提示后的迁移练习、反例纠错或考前冲刺。独立练习提示要求出题时隐去方法名称，学生可手写推理过程。 | [策略](assets/harness/policy.js) · [教学提示](assets/harness/prompts.js) · [草稿板](assets/harness/sketchpad.js) |
+| 限时备考 | 有核心考纲映射的课程可设置考试日期与可用分钟数。规划器结合题目权重、预计回忆概率及所需先修知识，按每分钟预计得分增量安排复习，同时展示已有作答覆盖了多少考点。 | [规划算法](assets/harness/exam_planner.js) · [备考界面](assets/harness/exam_planner_ui.js) |
+
+掌握概率、回忆率与预计得分均为模型估计。关于设计依据、使用条件与学习成效的证据边界，见[认知科学与学习工程设计说明](docs/COGNITIVE_SCIENCE_DESIGN.md)。
 
 ---
 
@@ -81,6 +99,7 @@ coursehub/
 └── docs/
     ├── ADDING_A_COURSE.md      # 三步接入新课程完整指南
     ├── AGENT_HARNESS_ARCHITECTURE.md # AI 助教架构与教学状态机设计说明
+    ├── COGNITIVE_SCIENCE_DESIGN.md   # 学习机制、实现依据与证据边界
     └── LOCAL_GATEWAY.md        # 本地代理安全边界、密钥隔离与复算沙盒文档
 ```
 
