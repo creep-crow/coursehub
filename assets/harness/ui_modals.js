@@ -462,6 +462,7 @@
         ["Ctrl/Cmd + ,", "打开 AI 导师设置", "Open AI Tutor Settings"],
         ["Ctrl/Cmd + F", "会话内查找 / 图谱节点搜索", "In-session find / Graph search"],
         ["Ctrl + Shift + D", "展开或收起手写草稿板", "Toggle handwriting sketchpad"],
+        ["Ctrl/Cmd + Wheel · Space + Drag", "缩放手写内容、平移画布，按 Esc 退出放大书写", "Zoom and pan the sketchpad. Press Esc to return."],
         ["Alt + M", "打开或关闭数学符号输入器", "Toggle Math & LaTeX Pad"],
         ["?", "打开或关闭快捷键速查表", "Toggle shortcuts cheat sheet"],
         ["↑ / ↓", "在选择题与「不知道」行间走查", "Walk MCQ options & I don't know"],

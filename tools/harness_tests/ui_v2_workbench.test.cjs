@@ -123,6 +123,62 @@ H.test("Phase 2-3 v2 Workbench UX controls are wired across modular UI files", (
   assert.ok(shell.includes("exam-readiness") && shell.includes("examPlannerUI"), "Missing exam-readiness route integration");
 });
 
+H.test("the dock reuses a sketch across redraws, attaches its export, and disposes it when the draft changes", async () => {
+  const document = makeDocStub();
+  const LH = H.loadModules(H.createContext({ document }), ["ui_dock"]);
+  const draft = { sketchOpen: false };
+  const runtime = { actions: {}, dockDrafts: new Map([["chat:one", draft]]), md: text => `<p>${text}</p>`, math() {}, refreshIfHarnessView() {} };
+  const image = { dataUrl: "data:image/png;base64,AA==", width: 100, height: 40, hash: "test" };
+  const instances = [];
+  LH.sketchpad = { createPad(container, options) {
+    assert.equal(options.shortcut, false);
+    const pad = {
+      setContext(context) { this.context = context; },
+      setExpanded(value) { this.isExpanded = value; },
+      exportPng: async () => image,
+      destroy() { this.destroyed = true; }
+    };
+    instances.push({ container, pad, onAttach: options.onAttach });
+    return pad;
+  } };
+  LH.uiModules.dock(runtime);
+  const dock = document.createElement("section");
+  dock.dataset.lhDraftKey = "chat:one";
+  const host = document.createElement("div");
+  host.closest = () => dock;
+  host.dataset.prompt = "Solve for x";
+  const toggle = document.createElement("button");
+  const attach = { disabled: false };
+  const drawer = { hidden: true };
+  const elements = { "[data-sketch-host]": host, '[data-lh-action="attach-sketch"]': attach,
+    '[data-lh-action="toggle-sketch"]': toggle, "#lhSketchBody": drawer };
+  dock.querySelector = selector => elements[selector];
+  const trigger = { closest: () => dock };
+  runtime.actions["expand-sketch"](trigger);
+  assert.equal(drawer.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(instances[0].pad.isExpanded, true);
+  assert.equal(instances[0].pad.context.problemHtml, "<p>Solve for x</p>");
+  assert.equal(instances[0].pad.context.onMathRender, runtime.math);
+  runtime.syncSketch(dock);
+  assert.equal(instances.length, 1);
+  assert.equal(host.children.at(-1), instances[0].container);
+  await instances[0].onAttach();
+  assert.equal(draft.attachment, image);
+  assert.equal(instances[0].pad.isExpanded, false);
+  attach.disabled = true;
+  runtime.syncSketch(dock);
+  assert.equal(instances[0].pad.context.disabled, true);
+  assert.equal(instances[0].pad.context.attached, true);
+  dock.dataset.lhDraftKey = "chat:two";
+  runtime.dockDrafts.set("chat:two", { sketchOpen: true });
+  runtime.syncSketch(dock);
+  assert.equal(instances[0].pad.destroyed, true);
+  assert.equal(instances.length, 2);
+  runtime.syncSketch(null);
+  assert.equal(instances[1].pad.destroyed, true);
+});
+
 H.test("Offline KaTeX 0.16.11 vendored completely with zero external CDN links", () => {
   const html = readRel("index.html");
   const externalTags = html.match(/<(?:link|script)\b[^>]*\b(?:href|src)\s*=\s*["']https?:\/\//gi) || [];

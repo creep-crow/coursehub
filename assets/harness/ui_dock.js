@@ -100,9 +100,15 @@
     function sketchDrawer(draft, disabledAttr, problemStem) {
       if (!LH.sketchpad) return "";
       return `<div class="lh-sketch-drawer">
-        <button type="button" class="lh-mini-btn" data-lh-action="toggle-sketch" aria-controls="lhSketchBody" aria-expanded="${!!draft.sketchOpen}" ${disabledAttr}>${runtime.svgIcon("pencil", 16)} ${runtime.bi("手写草稿板", "Sketchpad")} (Ctrl+Shift+D)</button>
-        <div id="lhSketchBody" ${draft.sketchOpen ? "" : "hidden"}>${problemStem ? `<header>${runtime.esc(problemStem)}</header>` : ""}<div data-sketch-host></div>
-          <button type="button" class="lh-btn" data-lh-action="attach-sketch" ${disabledAttr}>${runtime.bi("附上手稿", "Attach sketch")}</button></div>
+        <div class="lh-sketch-drawer-bar">
+          <button type="button" class="lh-mini-btn" data-lh-action="toggle-sketch" aria-controls="lhSketchBody" aria-expanded="${!!draft.sketchOpen}" ${disabledAttr}>${runtime.svgIcon("pencil", 16)} ${runtime.bi("手写草稿板", "Sketchpad")} (Ctrl+Shift+D)</button>
+          <button type="button" class="lh-mini-btn" data-lh-action="expand-sketch" aria-haspopup="dialog" ${disabledAttr}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7"/></svg> ${runtime.bi("放大书写", "Fullscreen")}</button>
+        </div>
+        <div id="lhSketchBody" ${draft.sketchOpen ? "" : "hidden"}>
+          ${problemStem ? `<header class="lh-sketch-stem">${runtime.md(problemStem)}</header>` : ""}
+          <div data-sketch-host data-prompt="${runtime.esc(problemStem || "")}"></div>
+          <button type="button" class="lh-btn" data-lh-action="attach-sketch" ${disabledAttr}>${runtime.bi("附上手稿", "Attach sketch")}</button>
+        </div>
         ${draft.attachment ? `<button type="button" class="lh-mini-btn" data-lh-action="remove-sketch" ${disabledAttr}>${runtime.bi("移除已附手稿", "Remove attached sketch")}</button>` : ""}
       </div>`;
     }
@@ -112,31 +118,48 @@
       const dock = host?.closest(".lh-dock");
       const key = dock?.dataset.lhDraftKey;
       if (sketch && sketch.key !== key) { sketch.pad.destroy(); sketch = null; }
-      if (!host || !runtime.dockDrafts.get(key)?.sketchOpen) return;
+      const draft = runtime.dockDrafts.get(key);
+      if (!host || !draft?.sketchOpen) {
+        sketch?.pad.setExpanded(false);
+        return;
+      }
       if (!sketch) {
         const container = document.createElement("div");
-        const pad = LH.sketchpad.createPad(container, { shortcut: false });
+        const pad = LH.sketchpad.createPad(container, { shortcut: false, onAttach: () => attachSketch(true) });
         sketch = { key, container, pad };
       }
-      host.appendChild(sketch.container);
+      if (sketch.container.parentNode !== host) host.appendChild(sketch.container);
+      sketch.pad.setContext({
+        problemHtml: runtime.md(host.dataset.prompt || ""),
+        attached: Boolean(draft.attachment),
+        disabled: dock.querySelector('[data-lh-action="attach-sketch"]').disabled,
+        onMathRender: runtime.math
+      });
     }
 
-    runtime.actions["toggle-sketch"] = target => {
-      const draft = runtime.dockDrafts.get(target.closest(".lh-dock").dataset.lhDraftKey);
-      draft.sketchOpen = !draft.sketchOpen;
-      target.setAttribute("aria-expanded", String(draft.sketchOpen));
-      document.getElementById("lhSketchBody").hidden = !draft.sketchOpen;
-      syncSketch(target.closest(".lh-dock"));
-    };
-    runtime.actions["attach-sketch"] = async () => {
+    function openSketchDrawer(target, expand) {
+      const dock = target.closest(".lh-dock");
+      const draft = runtime.dockDrafts.get(dock.dataset.lhDraftKey);
+      draft.sketchOpen = expand || !draft.sketchOpen;
+      dock.querySelector('[data-lh-action="toggle-sketch"]').setAttribute("aria-expanded", String(draft.sketchOpen));
+      dock.querySelector("#lhSketchBody").hidden = !draft.sketchOpen;
+      syncSketch(dock);
+      if (expand) sketch?.pad.setExpanded(true);
+    }
+    runtime.actions["toggle-sketch"] = target => openSketchDrawer(target, false);
+    runtime.actions["expand-sketch"] = target => openSketchDrawer(target, true);
+
+    async function attachSketch(closeExpanded) {
       const current = sketch;
       if (!current) return;
       const image = await current.pad.exportPng();
       if (current !== sketch || !runtime.dockDrafts.has(current.key)) return;
       if (!image) throw new Error("请先书写并完成笔画 / Finish a stroke before attaching");
       runtime.dockDrafts.get(current.key).attachment = image;
+      if (closeExpanded) current.pad.setExpanded(false);
       runtime.refreshIfHarnessView();
-    };
+    }
+    runtime.actions["attach-sketch"] = () => attachSketch(false);
     runtime.actions["remove-sketch"] = target => {
       delete runtime.dockDrafts.get(target.closest(".lh-dock").dataset.lhDraftKey).attachment;
       runtime.refreshIfHarnessView();
@@ -677,7 +700,8 @@
         const button = document.querySelector('[data-lh-action="toggle-sketch"]');
         if (button && !button.disabled) { e.preventDefault(); button.click(); return true; }
       }
-      if (e.target?.name === "lhConfidenceStop") return false;
+      // Leave keyboard activation, focus movement and resizing to the sketchpad.
+      if (e.target?.name === "lhConfidenceStop" || e.target?.closest?.(".lh-sketch-root, .lh-sketch-drawer-bar")) return false;
         // Dock keyboard walk (MCQ / TF + Idk row + Confidence slider + Tab to think box)
         const dock = document.querySelector(".lh-dock");
         if (dock && !dock.classList.contains("is-collapsed") && e.target && dock.contains(e.target)) {
