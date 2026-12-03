@@ -1049,7 +1049,13 @@
       for (const tc of m.tool_calls || []) {
         const name = tc.function.name;
         names.set(tc.id, name);
-        const args = healJson(tc.function.arguments);
+        let args = {};
+        try {
+          const parsed = healJson(tc.function.arguments);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+        } catch (_) {
+          args = {};
+        }
         if (gemini) {
           const { id, thoughtSignature } = geminiCallMetadata(tc.id);
           parts.push({ functionCall: { id, name, args }, thoughtSignature });

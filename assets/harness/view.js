@@ -586,14 +586,18 @@
     return {};
   }
 
-  function isToolCallRejectedMessage(m) {
-    if (!m || m.role !== "tool" || m.display !== "hidden" || !m.content) return false;
+  function extractToolRejectionError(m) {
+    if (!m || m.role !== "tool" || m.display !== "hidden" || !m.content) return "";
     try {
       const parsed = JSON.parse(m.content);
-      return Boolean(parsed && typeof parsed.error === "string");
+      return parsed && typeof parsed.error === "string" ? parsed.error : "";
     } catch (_) {
-      return false;
+      return "";
     }
+  }
+
+  function isToolCallRejectedMessage(m) {
+    return Boolean(extractToolRejectionError(m));
   }
 
   function findWithdrawableAnswerId(chat, rejectedFirstIndex) {
@@ -669,12 +673,16 @@
     const msgs = Array.isArray(chat.messages) ? chat.messages : [];
     const rejectedIds = new Set();
     const rejectedFirstIndex = new Map();
+    const rejectedErrorsById = new Map();
     for (let i = 0; i < msgs.length; i++) {
       const m = msgs[i];
-      if (m && m.toolCallId && isToolCallRejectedMessage(m)) {
+      if (!m || !m.toolCallId) continue;
+      const errText = extractToolRejectionError(m);
+      if (errText) {
         rejectedIds.add(m.toolCallId);
         if (!rejectedFirstIndex.has(m.toolCallId)) {
           rejectedFirstIndex.set(m.toolCallId, i);
+          rejectedErrorsById.set(m.toolCallId, errText);
         }
       }
     }
@@ -857,10 +865,19 @@
         let practiceConclusion = null;
         let posedQuestion = null;
         const cards = [];
+        const rejectedTools = [];
 
         for (let j = 0; j < tcs.length; j++) {
           const tc = tcs[j];
           if (!tc) continue;
+          if (tc.id && rejectedIds.has(tc.id)) {
+            rejectedTools.push({
+              toolCallId: tc.id,
+              toolName: tc.name || "",
+              error: rejectedErrorsById.get(tc.id) || ""
+            });
+            continue;
+          }
           if (tc.name === "lh_probe_done" && chat.bracket) {
             handoff = chat.bracket;
             cards.push({ kind: "handoff", data: handoff });
@@ -875,8 +892,7 @@
             cards.push({ kind: "practice-conclusion", data: practiceConclusion });
           } else if (
             !posedQuestion &&
-            (tc.name === "lh_pose_probe" || tc.name === "lh_pose_check" || tc.name === "lh_pose_problem") &&
-            (!tc.id || !rejectedIds.has(tc.id))
+            (tc.name === "lh_pose_probe" || tc.name === "lh_pose_check" || tc.name === "lh_pose_problem")
           ) {
             const args = parseToolArguments(tc.arguments);
             const promptText =
@@ -926,6 +942,7 @@
           conclusion,
           practiceConclusion,
           posedQuestion,
+          rejectedTools,
           isStreaming,
           aborted: Boolean(m.aborted),
           failed: Boolean(m.failed),

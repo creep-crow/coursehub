@@ -435,8 +435,8 @@
       return {};
     }
 
-    function getRejectedToolCallIds(chat) {
-      const rejected = new Set();
+    function getRejectedToolErrors(chat) {
+      const rejected = new Map();
       const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
       for (let i = 0; i < msgs.length; i++) {
         const m = msgs[i];
@@ -444,8 +444,8 @@
         if (typeof m.content === "string" && m.content.trim().startsWith("{")) {
           try {
             const parsed = JSON.parse(m.content);
-            if (parsed && typeof parsed.error === "string" && parsed.error) {
-              rejected.add(m.toolCallId);
+            if (parsed && typeof parsed.error === "string" && parsed.error && !rejected.has(m.toolCallId)) {
+              rejected.set(m.toolCallId, parsed.error);
             }
           } catch (_) {
             /* ignore */
@@ -453,6 +453,10 @@
         }
       }
       return rejected;
+    }
+
+    function getRejectedToolCallIds(chat) {
+      return new Set(getRejectedToolErrors(chat).keys());
     }
 
     function extractPosedQuestionFromToolCalls(tcs, chat) {
@@ -840,18 +844,26 @@
           ? `<details class="lh-think-details"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body">${runtime.esc(reasoning)}</div></details>`
           : "";
 
+      const rejectedErrorMap = Array.isArray(meta.rejectedTools) ? null : getRejectedToolErrors(chat);
+      const rejectedTools = Array.isArray(meta.rejectedTools)
+        ? meta.rejectedTools
+        : tcs
+            .filter((tc) => tc && tc.id && rejectedErrorMap && rejectedErrorMap.has(tc.id))
+            .map((tc) => ({ toolCallId: tc.id, toolName: tc.name || "", error: rejectedErrorMap.get(tc.id) || "" }));
+      const rejectedIdSet = new Set(rejectedTools.map((rt) => rt && rt.toolCallId).filter(Boolean));
+
       let planBlockHtml = "";
       if (meta.planBlock) {
         planBlockHtml = renderInlinePlanBlock(chat, meta.planBlock);
-      } else if (tcs.some((tc) => tc && tc.name === "lh_plan_init")) {
-        const planTc = tcs.find((tc) => tc && tc.name === "lh_plan_init");
+      } else if (tcs.some((tc) => tc && tc.name === "lh_plan_init" && !(tc.id && rejectedIdSet.has(tc.id)))) {
+        const planTc = tcs.find((tc) => tc && tc.name === "lh_plan_init" && !(tc.id && rejectedIdSet.has(tc.id)));
         planBlockHtml = renderInlinePlanBlock(chat, (planTc && planTc.arguments) || chat.plan);
       }
 
       let cardsHtml = "";
       for (let j = 0; j < tcs.length; j++) {
         const tc = tcs[j];
-        if (!tc) continue;
+        if (!tc || (tc.id && rejectedIdSet.has(tc.id))) continue;
         if (tc.name === "lh_probe_done" && chat.bracket) {
           const b = chat.bracket;
           cardsHtml += `
@@ -910,6 +922,20 @@
       const verifyList = Array.isArray(meta.verifyCards) ? meta.verifyCards : [];
       const verifyHtml = verifyList.length ? verifyList.map((vc) => renderVerifyCard(vc)).join("") : "";
 
+      const hasVisibleBody = Boolean(
+        String(content || "").trim() || verifyHtml || planBlockHtml || cardsHtml || posedQuestionHtml || pq
+      );
+      let statusNoteHtml = "";
+      if (!hasVisibleBody && !meta.isStreaming && !m.aborted) {
+        if (rejectedTools.length > 0) {
+          statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-rejected" role="note">${runtime.bi("本步工具调用未通过校验，未生成有效题目", "Tool call failed validation; no valid question produced")}</div>`;
+        } else if (tcs.some((tc) => tc && tc.name === "lh_lookup_course")) {
+          statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-internal" role="note">${runtime.bi("已查阅课程资料", "Checked course reference")}</div>`;
+        } else if (m.failed || meta.failed) {
+          statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-empty" role="note">${runtime.bi("本步未输出有效题目或正文", "No visible question or response produced")}</div>`;
+        }
+      }
+
       const sideCount = typeof meta.sideCount === "number" ? meta.sideCount : countStepSideReplies(chat, msgId);
       const sideBtnHtml = msgId
         ? `<button type="button" class="lh-step-side-btn ${sideCount > 0 ? "has-replies" : ""}" data-lh-action="open-step-side" data-lh-chat-id="${runtime.esc(chat.id)}" data-lh-msg-id="${runtime.esc(msgId)}" title="针对此步旁路追问"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z"/></svg>${sideCount > 0 ? `<span class="lh-count-pill">${sideCount}</span>` : ""}</button>`
@@ -930,6 +956,7 @@
           </div>
           ${thinkHtml}
           <div class="lh-turn-prose" data-lh-msg-id="${runtime.esc(msgId)}">${runtime.mdCited(content || "", courseId)}</div>
+          ${statusNoteHtml}
           ${verifyHtml}
           ${planBlockHtml}
           ${cardsHtml}

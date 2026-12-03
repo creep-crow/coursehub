@@ -782,6 +782,43 @@ body.lang-en .lh-phase-meta span.en-block-secondary {
   overflow-y: auto;
 }
 
+/* Settled empty/internal/rejected assistant step status note */
+.lh-turn-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(65ch, 100%);
+  margin-top: 2px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lh-turn-status.is-internal {
+  border-left-color: var(--lh-goal);
+  background: var(--lh-goal-soft);
+  color: var(--text-secondary);
+}
+
+.lh-turn-status.is-rejected {
+  border-color: color-mix(in srgb, var(--lh-edge) 32%, var(--border-color));
+  border-left-color: var(--lh-edge);
+  background: var(--lh-edge-soft);
+  color: var(--lh-edge-text);
+}
+
+.lh-turn-status.is-empty {
+  border-color: color-mix(in srgb, var(--lh-repair) 32%, var(--border-color));
+  border-left-color: var(--lh-repair);
+  background: var(--lh-repair-soft);
+  color: var(--lh-repair);
+}
+
 /* Learner Submitted Dock Record */
 .lh-learner-record {
   margin: 10px 0 16px;
@@ -2109,6 +2146,13 @@ body.lh-mobile-scroll-lock {
   margin-bottom: 10px;
   font-size: 13px;
   color: var(--text-primary);
+}
+
+.lh-free-recovery-banner {
+  margin: 0 0 10px;
+  border-left: 3px solid var(--lh-edge);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .lh-practice-conclusion {

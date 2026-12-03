@@ -69,7 +69,8 @@ async function commit(env, c) {
   const args = { targetConceptId: c.target, format: "mcq", prompt: c.prompt, options: c.options };
   const gate = fields => policy.validateGate("lh_pose_check", { ...args, ...fields });
   assert.equal(gate({ explanation: c.explanation, correctIndex: c.key, transferTier: 1 }).ok, true);
-  assert.match(gate({ correctIndex: c.key, explanation: c.explanation }).error, /commit/i);
+  assert.equal(gate({ correctIndex: c.key, explanation: c.explanation, transferTier: 1 }).ok, true);
+  assert.match(gate({ explanation: "   ", correctIndex: c.key }).error, /commit/i);
   assert.match(gate({ correctIndex: c.key }).error, /commit/i);
   for (const transferTier of [2, 3, 4]) {
     assert.match(gate({ explanation: c.explanation, correctIndex: c.key, transferTier }).error, /transfer/i);

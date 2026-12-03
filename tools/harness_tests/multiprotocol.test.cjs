@@ -162,4 +162,60 @@ H.test("native model listing uses sibling URL, credential header and usable mode
   });
   assert.deepEqual(plain(rawModels), ["auto/gpt-6.2-astra"]);
 });
+
+H.test("Gemini-native alphabetically sorted lh_pose_probe passes validateToolCall and validateGate", async () => {
+  const LH = H.loadModules(H.createContext(), ["llm", "prompts", "policy"]);
+  const geminiArgs = {
+    concept: "Theorem 3.23",
+    correctIndex: 2,
+    explanation: "Apply the monotone convergence theorem to the bounded increasing sequence.",
+    format: "mcq",
+    options: ["Diverges", "Oscillates", "Converges to its supremum"],
+    prompt: "What happens to a bounded increasing real sequence?",
+    targetConceptId: "sas:ch3:6d4f0197"
+  };
+  const payload = {
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: "Designing a diagnostic probe." },
+          { functionCall: { name: "lh_pose_probe", args: geminiArgs }, thoughtSignature: "sig-alpha" }
+        ]
+      },
+      finishReason: "STOP"
+    }]
+  };
+  const req = LH.llm.buildProtocolRequest({
+    profile: { baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-pro", protocol: "gemini-native" },
+    apiKey: "secret",
+    tools: LH.prompts.toolsFor("prober"),
+    messages: [system, user],
+    stream: false
+  });
+  const parsed = LH.llm.parseProtocolResponse("gemini-native", payload, req.body);
+  assert.equal(parsed.toolCalls.length, 1);
+  assert.equal(parsed.toolCalls[0].name, "lh_pose_probe");
+  assert.deepEqual(Object.keys(parsed.toolCalls[0].arguments), Object.keys(geminiArgs).sort());
+  const valRes = LH.prompts.validateToolCall(parsed.toolCalls[0].name, parsed.toolCalls[0].arguments, { role: "prober" });
+  assert.equal(valRes.ok, true);
+  const gate = LH.policy.validateGate(parsed.toolCalls[0].name, valRes.value, { canonicalNodeIds: new Set(["sas:ch3:6d4f0197"]) });
+  assert.equal(gate.ok, true);
+});
+
+H.test("Gemini and Anthropic history replay falls back to {} on malformed tool arguments", () => {
+  const malformedMessages = [
+    system,
+    user,
+    {
+      role: "assistant",
+      content: "",
+      tool_calls: [{ id: "bad1", type: "function", function: { name: "lookup", arguments: "{not-valid-json" } }]
+    },
+    { role: "tool", tool_call_id: "bad1", name: "lookup", content: '{"error":"Invalid JSON"}' }
+  ];
+  const geminiReq = llm.buildProtocolRequest(options("gemini-native", { messages: malformedMessages }));
+  assert.deepEqual(plain(geminiReq.body.contents[1].parts[0].functionCall.args), {});
+  const anthropicReq = llm.buildProtocolRequest(options("anthropic-messages", { messages: malformedMessages }));
+  assert.deepEqual(plain(anthropicReq.body.messages[1].content[0].input), {});
+});
 H.run();

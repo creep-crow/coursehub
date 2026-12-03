@@ -652,4 +652,74 @@ H.test("15. prompts.js includes dont_know and practice conclude-pause contracts"
   assert.ok(P.DEFAULTS.practitioner.system.includes("do NOT pose a new `lh_pose_problem` in the same message"));
 });
 
+H.test("16. projectView records rejectedTools after posedQuestion and suppresses cards for rejected tool calls", async () => {
+  const { LH } = await setupEnv();
+  const chat = {
+    id: "c_rej_view",
+    kind: "teach",
+    phase: "probe",
+    goal: "G",
+    messages: [
+      { id: "k1", role: "user", display: "kickoff", content: "Goal" },
+      {
+        id: "a_lk",
+        role: "assistant",
+        agentRole: "prober",
+        content: "",
+        reasoning: "Look up course",
+        toolCalls: [{ id: "tc_lk", name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+      },
+      { id: "t_lk", role: "tool", toolCallId: "tc_lk", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+      {
+        id: "a_rej",
+        role: "assistant",
+        agentRole: "prober",
+        content: "",
+        reasoning: "Bad probe and disallowed goal",
+        toolCalls: [
+          { id: "tc_bad_probe", name: "lh_pose_probe", arguments: { concept: "x", format: "mcq", prompt: "Hidden?" } },
+          { id: "tc_bad_goal", name: "lh_goal_reached", arguments: { synthesis: "Must not render" } }
+        ]
+      },
+      {
+        id: "t_bad_probe",
+        role: "tool",
+        toolCallId: "tc_bad_probe",
+        toolName: "lh_pose_probe",
+        display: "hidden",
+        content: JSON.stringify({ error: "Commit explanation before answer" })
+      },
+      {
+        id: "t_bad_goal",
+        role: "tool",
+        toolCallId: "tc_bad_goal",
+        toolName: "lh_goal_reached",
+        display: "hidden",
+        content: JSON.stringify({ error: "tool lh_goal_reached is not available in the prober phase" })
+      }
+    ]
+  };
+
+  const vm = LH.view.projectView(chat);
+  const grp = vm.items[1];
+  assert.equal(grp.type, "assistant-group");
+  assert.equal(grp.steps.length, 2);
+
+  const s0 = grp.steps[0];
+  assert.deepEqual(plain(s0.rejectedTools), []);
+  const s1 = grp.steps[1];
+  const keys = Object.keys(s1);
+  assert.ok(keys.indexOf("reasoning") < keys.indexOf("content"));
+  assert.ok(keys.indexOf("content") < keys.indexOf("cards"));
+  assert.ok(keys.indexOf("cards") < keys.indexOf("posedQuestion"));
+  assert.ok(keys.indexOf("posedQuestion") < keys.indexOf("rejectedTools"));
+  assert.equal(s1.posedQuestion, null);
+  assert.equal(s1.conclusion, null, "rejected lh_goal_reached must not attach conclusion");
+  assert.equal(s1.cards.length, 0, "rejected tool calls must not emit cards");
+  assert.deepEqual(plain(s1.rejectedTools), [
+    { toolCallId: "tc_bad_probe", toolName: "lh_pose_probe", error: "Commit explanation before answer" },
+    { toolCallId: "tc_bad_goal", toolName: "lh_goal_reached", error: "tool lh_goal_reached is not available in the prober phase" }
+  ]);
+});
+
 H.run();

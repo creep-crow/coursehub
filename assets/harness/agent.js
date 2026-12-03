@@ -1839,6 +1839,7 @@
 
     let questionClaimed = false;
     let needsRetry = false;
+    let lastError = "";
     let continueTurn = false;
     let newPending = null;
     let goalReachedInBatch = false;
@@ -1855,30 +1856,34 @@
       if (!tc || settledIds.has(tc.id)) continue;
 
       if (tc.parseError) {
+        const errMsg = "Invalid JSON arguments: " + tc.parseError;
         chat.messages.push({
           id: genId("msg"),
           role: "tool",
           toolCallId: tc.id,
           toolName: tc.name,
-          content: JSON.stringify({ error: "Invalid JSON arguments: " + tc.parseError }),
+          content: JSON.stringify({ error: errMsg }),
           display: "hidden",
           createdAt: Date.now()
         });
         needsRetry = true;
+        lastError = errMsg;
         continue;
       }
 
       if (!allowedToolNames.has(tc.name)) {
+        const errMsg = `tool ${tc.name} is not available in the ${role} phase`;
         chat.messages.push({
           id: genId("msg"),
           role: "tool",
           toolCallId: tc.id,
           toolName: tc.name,
-          content: JSON.stringify({ error: `tool ${tc.name} is not available in the ${role} phase` }),
+          content: JSON.stringify({ error: errMsg }),
           display: "hidden",
           createdAt: Date.now()
         });
         needsRetry = true;
+        lastError = errMsg;
         continue;
       }
 
@@ -1968,6 +1973,7 @@
           createdAt: Date.now()
         });
         needsRetry = true;
+        lastError = String(valRes.error || "Tool validation failed");
         continue;
       }
 
@@ -1980,6 +1986,7 @@
           return {
             questionClaimed,
             needsRetry,
+            lastError,
             continueTurn: false,
             newPending,
             goalReachedInBatch
@@ -2097,6 +2104,7 @@
           return {
             questionClaimed,
             needsRetry,
+            lastError,
             continueTurn: false,
             newPending,
             goalReachedInBatch
@@ -2246,6 +2254,7 @@
             return {
               questionClaimed,
               needsRetry,
+              lastError,
               continueTurn: false,
               newPending,
               goalReachedInBatch
@@ -2329,6 +2338,7 @@
     return {
       questionClaimed,
       needsRetry,
+      lastError,
       continueTurn,
       newPending,
       goalReachedInBatch
@@ -2509,6 +2519,7 @@
       let validationRetries = 0;
       let xmlFallbackPending = false;
       let compactionFailedInTurn = false;
+      let hasVisibleProseInTurn = false;
       const turnCtx = {
         signal: controller.signal,
         verifyCount: 0,
@@ -2685,11 +2696,31 @@
         // Rule 8: Silent no-tool fallback (skipped when turn started with a preserved pending after hint)
         if (toolCalls.length === 0) {
           if (chat.phase !== "completed" && !hadPreservedPending) {
-            if (res.mode === "native" && (profile.toolMode || "auto") === "auto" && !chat.toolModeOverride && !xmlFallbackPending) {
+            if (
+              res.mode === "native" &&
+              (profile.toolMode || "auto") === "auto" &&
+              !chat.toolModeOverride &&
+              !xmlFallbackPending &&
+              callsInTurn < effectiveMaxCalls
+            ) {
               chat.messages.pop();
               xmlFallbackPending = true;
               await safeSaveChat(chat, turnGen);
               continue;
+            }
+            const hasVisibleProse = Boolean(assistantMsg.content && assistantMsg.content.trim()) || hasVisibleProseInTurn;
+            if (!hasVisibleProse) {
+              assistantMsg.failed = true;
+              chat.pending = null;
+              chat.status = "error";
+              chat.lastError = {
+                kind: "empty_response",
+                message: "模型本轮未输出有效题目或正文（仅包含内部思考或空响应），请点击重试。"
+              };
+              await safeSaveChat(chat, turnGen);
+              emit({ type: "chat_updated", chatId });
+              emit({ type: "error", chatId, error: chat.lastError });
+              break;
             }
             chat.pending = {
               kind: "free",
@@ -2712,6 +2743,7 @@
         }
 
         // F02: Dispatch tool calls & update pending BEFORE committing toolCalls to store
+        const phaseBeforeDispatch = chat.phase;
         let dispatch;
         try {
           dispatch = await dispatchAssistantToolCalls(chat, assistantMsg, assistantIdx, turnCtx);
@@ -2733,6 +2765,11 @@
         }
         if (isChatDeleted(chatId) || (chatGenerations.get(chatId) || 0) !== turnGen) {
           break;
+        }
+        if (chat.phase !== phaseBeforeDispatch) {
+          hasVisibleProseInTurn = false;
+        } else if (assistantMsg.content && assistantMsg.content.trim()) {
+          hasVisibleProseInTurn = true;
         }
 
         if (turnCtx.deliveryFailed) {
@@ -2757,17 +2794,41 @@
         if (dispatch.needsRetry && !dispatch.newPending) {
           validationRetries++;
           if (validationRetries > MAX_VALIDATION_RETRIES) {
-            chat.pending = {
-              kind: "free",
-              toolCallId: null,
-              toolName: null,
-              payload: { prompt: "" },
-              answeredOnce: true,
-              askedAt: Date.now()
+            const detail = dispatch.lastError ? `（${String(dispatch.lastError).slice(0, 180)}）` : "";
+            if (hadPreservedPending) {
+              chat.status = "error";
+              chat.lastError = {
+                kind: "tool_validation",
+                message: `模型连续多次生成不符合规范的题目调用，已停止，请重试。${detail}`
+              };
+              await safeSaveChat(chat, turnGen);
+              emit({ type: "chat_updated", chatId });
+              emit({ type: "error", chatId, error: chat.lastError });
+              break;
+            }
+            if (hasVisibleProseInTurn) {
+              chat.pending = {
+                kind: "free",
+                toolCallId: null,
+                toolName: null,
+                payload: { prompt: "" },
+                answeredOnce: true,
+                askedAt: Date.now()
+              };
+              chat.status = "idle";
+              await safeSaveChat(chat, turnGen);
+              emit({ type: "chat_updated", chatId });
+              break;
+            }
+            chat.pending = null;
+            chat.status = "error";
+            chat.lastError = {
+              kind: "tool_validation",
+              message: `模型连续多次生成不符合规范的题目调用，未能提出有效问题，请点击重试。${detail}`
             };
-            chat.status = "idle";
             await safeSaveChat(chat, turnGen);
             emit({ type: "chat_updated", chatId });
+            emit({ type: "error", chatId, error: chat.lastError });
             break;
           }
           await safeSaveChat(chat, turnGen);
@@ -3273,6 +3334,21 @@
     }
   }
 
+  function hasVisibleProseInLatestTurn(chat) {
+    const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (m.role === "user" || m.display === "answer" || m.display === "kickoff" || m.display === "override") {
+        break;
+      }
+      if (m.role === "assistant" && typeof m.content === "string" && m.content.trim()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   async function retry(chatId) {
     assertChatUnlocked(chatId);
     const cmdToken = Symbol("retry");
@@ -3292,6 +3368,14 @@
         emit({ type: "chat_updated", chatId });
         return chat;
       }
+      if (
+        chat.pending &&
+        chat.pending.kind === "free" &&
+        !(chat.pending.payload && typeof chat.pending.payload.prompt === "string" && chat.pending.payload.prompt.trim()) &&
+        !hasVisibleProseInLatestTurn(chat)
+      ) {
+        chat.pending = null;
+      }
       if (Array.isArray(chat.messages)) {
         while (chat.messages.length > 0) {
           const tail = chat.messages[chat.messages.length - 1];
@@ -3300,7 +3384,7 @@
             tail &&
             tail.role === "assistant" &&
             !hasTools &&
-            (tail.aborted || tail.failed || (!tail.content && !tail.reasoning))
+            (tail.aborted || tail.failed || !String(tail.content || "").trim())
           ) {
             chat.messages.pop();
           } else {

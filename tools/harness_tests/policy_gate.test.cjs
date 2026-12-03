@@ -56,11 +56,73 @@ H.test("all six gates reject violations and accept the corresponding allowed act
     assert.equal(policy.enforceTransferTierCap(tier, "proof"), tier);
   }
   assert.equal(check({ ...pose, format: "mcq", transferTier: 4 }).ok, false);
-  assert.equal(check({ correctAnswer: "2", explanation: "Because..." }).ok, false);
-  assert.equal(check({ correctIndex: 1 }).ok, false);
+  // Order-independent commitment check (Gemini / Protobuf Struct alphabetical key serialization)
+  assert.equal(check({ correctAnswer: "2", explanation: "Because..." }).ok, true);
+  assert.equal(
+    policy.validateGate("lh_pose_probe", {
+      concept: "Sum",
+      correctIndex: 1,
+      explanation: "1 + 1 = 2.",
+      format: "mcq",
+      options: ["1", "2"],
+      prompt: "1 + 1?",
+      targetConceptId: "a"
+    }, { canonicalNodeIds: new Set(["a"]) }).ok,
+    true
+  );
+  for (const missing of [{ correctIndex: 1 }, { explanation: "   ", correctIndex: 1 }, { correctAnswer: "2" }, { modelSolution: "" }]) {
+    const res = check(missing);
+    assert.equal(res.ok, false);
+    assert.match(res.error, /commit/i);
+  }
+  assert.equal(
+    policy.validateGate("lh_pose_problem", {
+      correctIndex: 1,
+      options: ["1", "2"],
+      solution: "Adding one to one yields two.",
+      statement: "1 + 1?",
+      targetConceptId: "a",
+      title: "Sum",
+      type: "mcq"
+    }, { canonicalNodeIds: new Set(["a"]) }).ok,
+    true
+  );
+  const noProblemCommit = policy.validateGate("lh_pose_problem", {
+    correctIndex: 1,
+    options: ["1", "2"],
+    statement: "1 + 1?",
+    targetConceptId: "a",
+    title: "Sum",
+    type: "mcq"
+  });
+  assert.equal(noProblemCommit.ok, false);
+  assert.match(noProblemCommit.error, /commit/i);
   assert.equal(check(pose, { canonicalNodeIds: new Set(["b"]) }).ok, false);
   assert.ok(check(pose, { canonicalNodeIds: new Set(["a"]) }).ok);
   assert.deepEqual(plain(policy.MISS_CLASSES), ["cue", "discrimination", "execution", "careless", "structural"]);
+});
+
+H.test("startTeach accepts alphabetically sorted Gemini-style MCQ probe on Turn 1", async () => {
+  const alphabeticalProbe = {
+    concept: "Unit addition",
+    correctIndex: 1,
+    explanation: "Adding one unit to one unit gives two.",
+    format: "mcq",
+    options: ["1", "2", "3"],
+    prompt: "What is 1 + 1?",
+    targetConceptId: "a"
+  };
+  assert.deepEqual(Object.keys(alphabeticalProbe), Object.keys(alphabeticalProbe).slice().sort());
+  const { LH, requests } = await environment(() => [call("lh_pose_probe", alphabeticalProbe)]);
+  const chat = await LH.agent.startTeach({ courseId: "course", pacingMode: "deep" });
+  assert.equal(requests.length, 1);
+  assert.equal(chat.status, "idle");
+  assert.equal(chat.lastError, null);
+  assert.equal(chat.pending?.kind, "probe");
+  assert.equal(chat.pending.correctIndex, 1);
+  assert.equal(chat.pending.payload.correctIndex, undefined);
+  assert.equal(chat.pending.payload.explanation, undefined);
+  assert.equal(chat.pending.payload.prompt, "What is 1 + 1?");
 });
 
 H.test("wire schemas put the canonical target and private commitment before the keys", () => {

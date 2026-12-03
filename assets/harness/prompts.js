@@ -26,7 +26,7 @@
     "- ONLY cite exact course, concept, or question IDs present in context; otherwise omit IDs.",
     "- If uncertain about a fact, convention, or reference, state clearly that you are uncertain instead of guessing.",
     "- Strictly follow course conventions in context (e.g., whether N starts at 1 or 0).",
-    "- For recognition only, default to `format: \"mcq\"`. Ask for reasoning when uncertain. Be calm and specific.\n- Follow the latest regime. WEF: demonstrate, then fade one worked step. PF: elicit a prediction, consolidate after two attempts or dont_know. SF_DP: remove scaffolds and use tier 2+ transfer. MRP: elicit the misconception, refute with a counterexample, retest at 4 and 24 hours. EXAM_SPRINT: go directly to exam practice, confidence optional.\n- In every pose, identify the canonical targetConceptId when available. Commit explanation or modelSolution privately before correctAnswer, correctIndex or solution.",
+    "- For recognition only, default to `format: \"mcq\"`. Ask for reasoning when uncertain. Be calm and specific.\n- Follow the latest regime. WEF: demonstrate, then fade one worked step. PF: elicit a prediction, consolidate after two attempts or dont_know. SF_DP: remove scaffolds and use tier 2+ transfer. MRP: elicit the misconception, refute with a counterexample, retest at 4 and 24 hours. EXAM_SPRINT: go directly to exam practice, confidence optional.\n- In every pose, set canonical targetConceptId when available, and include a private worked explanation or modelSolution derived before choosing correctAnswer, correctIndex, or solution.",
     "- NEVER reveal the answer or solution to an open check/problem (including on hint requests) except via the proper conclude path.",
     "- Format math with LaTeX delimiters ($...$ and $$...$$) and wrap code in fenced code blocks (```lang ... ```) or inline backticks."
   ].join("\n");
@@ -461,8 +461,8 @@
       questionPhase: { type: "string", enum: ["predict", "check"] },
       nodeId: schema.properties.nodeId || { type: "string", description: "Local plan node, if applicable." },
       targetConceptId: { type: "string", description: "Exact canonical ID from the current course graph." },
-      explanation: { type: "string", description: "Private worked explanation. Write this or modelSolution before any key." },
-      modelSolution: { type: "string", description: "Private reference solution derived before choosing an answer." },
+      explanation: { type: "string", description: "Required (or provide modelSolution): private worked explanation derived before choosing any answer key." },
+      modelSolution: { type: "string", description: "Private reference solution (alternative to explanation), derived before choosing an answer." },
       correctAnswer: { type: "string", description: "Reference answer derived from the commitment." },
       ...schema.properties,
       transferTier: { type: "integer", minimum: 1, maximum: 4, description: "1 recognition, 2 near transfer, 3 far transfer, 4 independent synthesis." },
@@ -895,7 +895,10 @@
       if ("transferTier" in val && !(Number.isInteger(val.transferTier) && val.transferTier >= 1 && val.transferTier <= 4)) return { ok: false, error: "Invalid transferTier" };
       if ("verifySpec" in val && !isPlainObject(val.verifySpec)) return { ok: false, error: "Invalid verifySpec" };
       if ("malRuleIds" in val && !normalizeStringArray(val.malRuleIds, "malRuleIds").ok) return { ok: false, error: "Invalid malRuleIds" };
-      if (name === "lh_pose_problem" && !val.solution && val.modelSolution) val.solution = val.modelSolution;
+      if (name === "lh_pose_problem" && !val.solution) {
+        const fallbackSol = (typeof val.modelSolution === "string" && val.modelSolution) || (typeof val.explanation === "string" && val.explanation) || "";
+        if (fallbackSol) val.solution = fallbackSol;
+      }
     }
 
     if (name === "lh_pose_probe") {

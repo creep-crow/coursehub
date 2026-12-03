@@ -165,6 +165,46 @@
       runtime.refreshIfHarnessView();
     };
 
+    function hasVisibleTurnContent(chat) {
+      const msgs = Array.isArray(chat && chat.messages) ? chat.messages : [];
+      const rejectedIds = new Set();
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        if (!m || m.role !== "tool" || m.display !== "hidden" || !m.toolCallId || !m.content) continue;
+        try {
+          const parsed = JSON.parse(m.content);
+          if (parsed && typeof parsed.error === "string" && parsed.error) rejectedIds.add(m.toolCallId);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      const cardTools = new Set([
+        "lh_probe_done",
+        "lh_plan_init",
+        "lh_goal_reached",
+        "lh_conclude_problem",
+        "lh_pose_probe",
+        "lh_pose_check",
+        "lh_pose_problem"
+      ]);
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i];
+        if (!m) continue;
+        if (m.role === "user" || m.display === "answer" || m.display === "kickoff" || m.display === "override") break;
+        if (m.role === "tool" && m.display === "verify" && m.verify) return true;
+        if (m.role === "assistant") {
+          if (typeof m.content === "string" && m.content.trim()) return true;
+          if (
+            Array.isArray(m.toolCalls) &&
+            m.toolCalls.some((tc) => tc && cardTools.has(tc.name) && !(tc.id && rejectedIds.has(tc.id)))
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     function renderDock(chat, isRunning) {
       const p = chat && chat.pending;
       if (!p) return "";
@@ -334,6 +374,17 @@
         `;
       }
 
+      const isEmptyFreeRecovery =
+        p.kind === "free" &&
+        !String(promptText || "").trim() &&
+        !hasVisibleTurnContent(chat);
+      const freeRecoveryBanner = isEmptyFreeRecovery
+        ? `<div class="lh-alert warn lh-free-recovery-banner" role="status">${runtime.bi("上一轮未生成有效题目或正文，可点击“重试本步”重新生成。", "No question or visible response was generated in the previous turn. Click Retry Step to regenerate.")}</div>`
+        : "";
+      const retryFreeBtn = isEmptyFreeRecovery
+        ? `<button type="button" class="lh-btn" data-lh-action="retry-turn" data-lh-chat-id="${runtime.esc(chat.id)}" ${disabledAttr}>${runtime.bi("重试本步", "Retry Step")}</button>`
+        : "";
+
       const hintBtn =
         p.kind === "check" || p.kind === "problem"
           ? `<button type="button" class="lh-btn" data-lh-action="request-hint" ${disabledAttr}>${runtime.bi("请求提示", "Request Hint")}</button>`
@@ -362,6 +413,7 @@
             <button type="button" class="lh-mini-btn lh-dock-collapse-btn" data-lh-action="toggle-dock-collapse" data-lh-chat-id="${runtime.esc(chat.id)}" aria-expanded="true" ${disabledAttr}>${runtime.bi("收起作答", "Collapse")}</button>
           </div>
           ${isolationHtml}
+          ${freeRecoveryBanner}
           ${promptText ? `<div class="lh-dock-prompt">${runtime.md(promptText)}</div>` : ""}
           ${inputHtml}
           ${sketchDrawer(draft, disabledAttr, promptText)}
@@ -392,6 +444,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               ${hintBtn}
               ${fromZeroBtn}
+              ${retryFreeBtn}
             </div>
             <button type="button" class="lh-btn primary" data-lh-action="submit-answer" ${disabledAttr}>${runtime.bi("提交 (Ctrl+Enter)", "Submit (Ctrl+Enter)")}</button>
           </div>

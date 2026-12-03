@@ -378,7 +378,7 @@ H.test("6. Validation failure: code_fill without knowledgePoints retries and suc
   assert.equal(chat.pending.toolCallId, "good_chk");
   assertAllRequestsPaired(fake);
 
-  // Variant 2: 3 consecutive invalid calls -> stops after max 2 retries (3 calls total) with free fallback
+  // Variant 2: 3 consecutive invalid calls with empty prose -> stops after max 2 retries (3 calls total) in tool_validation error (no bare free dock)
   const { ctx: ctx2, LH: LH2 } = await setupEnv();
   const fake2 = H.fakeFetch((_url, _init, _body, idx) => {
     return H.sseResponse(
@@ -391,8 +391,29 @@ H.test("6. Validation failure: code_fill without knowledgePoints retries and suc
 
   const chat2 = await LH2.agent.startTeach({ courseId: "j1ac", goal: "G" });
   assert.equal(fake2.calls.length, 3);
-  assert.equal(chat2.pending.kind, "free");
+  assert.equal(chat2.pending, null);
+  assert.equal(chat2.status, "error");
+  assert.equal(chat2.lastError.kind, "tool_validation");
+  assert.ok(chat2.lastError.message.includes("options"));
   assertAllRequestsPaired(fake2);
+
+  // Variant 3: 3 consecutive invalid calls WITH visible prose -> legitimate free fallback so learner can reply to visible prose
+  const { ctx: ctx3, LH: LH3 } = await setupEnv();
+  const fake3 = H.fakeFetch((_url, _init, _body, idx) => {
+    return H.sseResponse(
+      H.assistantSse({
+        content: idx === 2 ? "请直接用自己的话说明带余除法的含义。" : "",
+        toolCalls: [{ id: "bad_prose_" + idx, name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Q" } }]
+      })
+    );
+  });
+  ctx3.fetch = fake3;
+
+  const chat3 = await LH3.agent.startTeach({ courseId: "j1ac", goal: "G" });
+  assert.equal(fake3.calls.length, 3);
+  assert.equal(chat3.status, "idle");
+  assert.equal(chat3.pending.kind, "free");
+  assertAllRequestsPaired(fake3);
 });
 
 H.test("7. Silent no-tool fallback: native text -> xml retry -> toolModeOverride='xml'; second variant: xml also no tool -> free", async () => {
@@ -1037,7 +1058,7 @@ H.test("23. [sec P1-1] Role scope rejects out-of-role tool calls and enforces re
   assert.equal(err2.content, JSON.stringify({ error: "tool lh_pose_problem is not available in the teacher phase" }));
   assertAllRequestsPaired(fake);
 
-  // Variant B: prober repeatedly calling lh_goal_reached hits retry budget and falls back to free instead of completing
+  // Variant B: prober repeatedly calling lh_goal_reached with empty prose hits retry budget and stops in tool_validation error instead of completing or showing bare free dock
   const { ctx: ctx2, LH: LH2 } = await setupEnv();
   const fake2 = H.fakeFetch((_url, _init, _body, idx) =>
     H.sseResponse(
@@ -1050,7 +1071,9 @@ H.test("23. [sec P1-1] Role scope rejects out-of-role tool calls and enforces re
   const chat2 = await LH2.agent.startTeach({ courseId: "j1ac", goal: "G" });
   assert.equal(fake2.calls.length, 3);
   assert.equal(chat2.phase, "probe");
-  assert.equal(chat2.pending.kind, "free");
+  assert.equal(chat2.pending, null);
+  assert.equal(chat2.status, "error");
+  assert.equal(chat2.lastError.kind, "tool_validation");
   assertAllRequestsPaired(fake2);
 });
 
@@ -1505,6 +1528,157 @@ H.test("31. [ux P1-7.3 support] latestChatId returns most recently updated chat 
   assert.equal(LH.agent.latestChatId("j1ac"), c2.id);
   assert.equal(LH.agent.latestChatId("c-lang"), cOther.id);
   assert.equal(LH.agent.latestChatId("missing"), null);
+});
+
+H.test("32. Lookup + 3 rejected thinking-only probes stops in tool_validation error (no bare free dock) and recovers on retry", async () => {
+  const { ctx, LH } = await setupEnv();
+  const errors = [];
+  LH.agent.subscribe((ev) => {
+    if (ev.type === "error") errors.push(ev.error);
+  });
+
+  const fake = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      return H.sseResponse(
+        H.assistantSse({
+          reasoning: "Let me look up chapter 5 first.",
+          toolCalls: [{ id: "lk_1", name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+        })
+      );
+    }
+    if (idx <= 3) {
+      return H.sseResponse(
+        H.assistantSse({
+          reasoning: `Attempt ${idx} reasoning`,
+          toolCalls: [{ id: "bad_p_" + idx, name: "lh_pose_probe", arguments: { concept: "div", format: "mcq", prompt: "Q?" } }]
+        })
+      );
+    }
+    return H.sseResponse(
+      H.assistantSse({
+        content: "我们来探测一下边界。",
+        toolCalls: [
+          {
+            id: "good_p",
+            name: "lh_pose_probe",
+            arguments: { concept: "div", format: "mcq", prompt: "2 divides 6?", options: ["Yes", "No"], correctIndex: 0 }
+          }
+        ]
+      })
+    );
+  });
+  ctx.fetch = fake;
+
+  const chat = await LH.agent.startTeach({ courseId: "j1ac", chapterKey: "ch5", goal: "Divisibility" });
+  assert.equal(fake.calls.length, 4, "1 lookup + 3 failed validation attempts");
+  assert.equal(chat.status, "error");
+  assert.equal(chat.pending, null, "must not set bare questionless free dock");
+  assert.equal(chat.lastError.kind, "tool_validation");
+  assert.ok(chat.lastError.message.includes("options"), "surfaces last validation reason");
+  assert.equal(errors.length, 1);
+  assertAllRequestsPaired(fake);
+
+  const retried = await LH.agent.retry(chat.id);
+  assert.equal(fake.calls.length, 5);
+  assert.equal(retried.status, "idle");
+  assert.equal(retried.lastError, null);
+  assert.equal(retried.pending.kind, "probe");
+  assert.equal(retried.pending.toolCallId, "good_p");
+  assertAllRequestsPaired(fake);
+});
+
+H.test("33. Thinking-only empty no-tool turn ends in empty_response error, marks failed, and retry pops it without consecutive assistants", async () => {
+  const { ctx, LH } = await setupEnv({ toolMode: "native" });
+  const fake = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      return H.sseResponse(H.assistantSse({ reasoning: "Only internal thought, forgot visible text." }));
+    }
+    return H.sseResponse(
+      H.assistantSse({
+        content: "请回答探测题。",
+        toolCalls: [{ id: "p_ok", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "What is gcd?" } }]
+      })
+    );
+  });
+  ctx.fetch = fake;
+
+  const chat = await LH.agent.startTeach({ courseId: "j1ac", goal: "G" });
+  assert.equal(fake.calls.length, 1);
+  assert.equal(chat.status, "error");
+  assert.equal(chat.lastError.kind, "empty_response");
+  assert.equal(chat.pending, null);
+  const lastMsg = chat.messages[chat.messages.length - 1];
+  assert.equal(lastMsg.role, "assistant");
+  assert.equal(lastMsg.failed, true);
+
+  const retried = await LH.agent.retry(chat.id);
+  assert.equal(fake.calls.length, 2);
+  const retryWire = fake.calls[1].body.messages;
+  assert.equal(retryWire[retryWire.length - 1].role, "user", "failed thinking-only assistant must be stripped before retry");
+  assert.equal(retried.status, "idle");
+  assert.equal(retried.pending.kind, "probe");
+  assert.equal(retried.pending.toolCallId, "p_ok");
+  assertAllRequestsPaired(fake);
+});
+
+H.test("34. Validation exhaustion preserves active pending after hint, and retry clears legacy questionless free pending", async () => {
+  const { ctx, LH } = await setupEnv({ toolMode: "native" });
+  const fake = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [{ id: "p_keep", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Original Q?" } }]
+        })
+      );
+    }
+    if (idx <= 3) {
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [{ id: "bad_after_hint_" + idx, name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Broken" } }]
+        })
+      );
+    }
+    return H.sseResponse(H.assistantSse({ content: "Hint: think about remainder." }));
+  });
+  ctx.fetch = fake;
+
+  const chat = await LH.agent.startTeach({ courseId: "j1ac", goal: "G" });
+  assert.equal(chat.pending.toolCallId, "p_keep");
+  const afterHintFail = await LH.agent.submitAnswer(chat.id, { answer: "", action: "hint" });
+  assert.equal(afterHintFail.status, "error");
+  assert.equal(afterHintFail.lastError.kind, "tool_validation");
+  assert.equal(afterHintFail.pending.kind, "probe", "must preserve original pending instead of clobbering with free");
+  assert.equal(afterHintFail.pending.toolCallId, "p_keep");
+  assertAllRequestsPaired(fake);
+
+  const afterRetry = await LH.agent.retry(chat.id);
+  assert.equal(afterRetry.status, "idle");
+  assert.equal(afterRetry.pending.toolCallId, "p_keep");
+  assertAllRequestsPaired(fake);
+
+  // Legacy persisted broken chat: questionless free pending with thinking-only assistant turns -> retry clears pending and regenerates
+  const legacy = await LH.store.createChat({ courseId: "j1ac", goal: "Legacy Broken" });
+  legacy.phase = "probe";
+  legacy.status = "idle";
+  legacy.pending = { kind: "free", toolCallId: null, toolName: null, payload: { prompt: "" }, answeredOnce: true, askedAt: 1 };
+  legacy.messages = [
+    { id: "lk1", role: "user", display: "kickoff", content: "Goal" },
+    { id: "la1", role: "assistant", agentRole: "prober", content: "", reasoning: "only thinking" }
+  ];
+  await LH.store.saveChat(legacy);
+
+  ctx.fetch = H.fakeFetch(() =>
+    H.sseResponse(
+      H.assistantSse({
+        toolCalls: [{ id: "p_leg_ok", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Recovered Q?" } }]
+      })
+    )
+  );
+  const fixed = await LH.agent.retry(legacy.id);
+  assert.equal(fixed.status, "idle");
+  assert.equal(fixed.pending.kind, "probe");
+  assert.equal(fixed.pending.toolCallId, "p_leg_ok");
+  assertAllRequestsPaired(ctx.fetch);
 });
 
 H.run();

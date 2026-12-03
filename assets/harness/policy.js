@@ -48,10 +48,16 @@
       return reject("Transfer gate: recognition supports tier 1 only. Use a constructed response for higher tiers");
     }
     if (state.canonicalNodeIds && !state.canonicalNodeIds.has(args.targetConceptId)) return reject("Provide a canonical targetConceptId from this course graph");
-    const keys = Object.keys(args);
-    const commit = keys.findIndex(k => ["explanation", "modelSolution"].includes(k) && typeof args[k] === "string" && args[k].trim());
-    const answer = keys.findIndex(k => ["correctAnswer", "correctIndex", "solution"].includes(k));
-    if (commit < 0 || (answer >= 0 && answer < commit)) return reject("Commit explanation or modelSolution before the answer key");
+    const commitFields = toolName === "lh_pose_problem"
+      ? ["explanation", "modelSolution", "solution"]
+      : ["explanation", "modelSolution"];
+    if (!commitFields.some(k => typeof args[k] === "string" && args[k].trim())) {
+      return reject(
+        toolName === "lh_pose_problem"
+          ? "Commit a non-empty explanation, modelSolution, or solution with this problem"
+          : "Commit a non-empty explanation or modelSolution with this question"
+      );
+    }
     return { ok: true };
   }
 

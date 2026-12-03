@@ -462,4 +462,21 @@ H.test("prober and teacher default to mcq over short-answer formats while keepin
   assert.equal(P.validateToolCall("lh_pose_check", { nodeId: "n1", stepClaim: "s", format: "code_fill", prompt: "p", codeTemplate: "int x;", knowledgePoints: [{ title: "t", detail: "d" }] }).ok, true);
 });
 
+H.test("validateToolCall backfills lh_pose_problem solution from modelSolution or explanation", () => {
+  const { P } = makePrompts();
+  const base = { title: "Sum", type: "calc", statement: "Compute 1 + 1." };
+
+  const fromModel = P.validateToolCall("lh_pose_problem", { ...base, modelSolution: "  1 + 1 = 2  " });
+  assert.equal(fromModel.ok, true);
+  assert.equal(fromModel.value.solution, "1 + 1 = 2");
+
+  const fromExpl = P.validateToolCall("lh_pose_problem", { ...base, explanation: "  Two units.  " });
+  assert.equal(fromExpl.ok, true);
+  assert.equal(fromExpl.value.solution, "Two units.");
+
+  const preferNonEmpty = P.validateToolCall("lh_pose_problem", { ...base, modelSolution: "   ", explanation: "Fallback steps." });
+  assert.equal(preferNonEmpty.ok, true);
+  assert.equal(preferNonEmpty.value.solution, "Fallback steps.");
+});
+
 H.run();

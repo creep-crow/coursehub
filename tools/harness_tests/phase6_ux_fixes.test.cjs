@@ -2260,4 +2260,99 @@ H.test("3.6 Withdraw button appears in .lh-learner-record, .lh-running-bar, .lh-
   await assert.rejects(() => LH.agent.withdrawAnswer(prac.id), /当前没有可撤回的作答记录/);
 });
 
+/* ============================================================================
+ * 4. Thinking-only / rejected step status notes & questionless free recovery
+ * ========================================================================== */
+
+H.test("4.1 Workbench renders muted status notes for internal/rejected/empty steps and error+retry banner instead of bare free dock", async () => {
+  const env = await setupFullHarnessEnv({ currentView: "harness" });
+  const { LH, doc, renderCurrentView } = env;
+
+  const chat = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Diagnosis Failure" });
+  chat.phase = "probe";
+  chat.status = "error";
+  chat.pending = null;
+  chat.lastError = { kind: "tool_validation", message: "模型连续多次生成不符合规范的题目调用，未能提出有效问题，请点击重试。（bad args）" };
+  chat.messages = [
+    { id: "k1", role: "user", display: "kickoff", content: "Goal" },
+    {
+      id: "a1",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Look up theorem",
+      toolCalls: [{ id: "tc_lk", name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+    },
+    { id: "t1", role: "tool", toolCallId: "tc_lk", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+    {
+      id: "a2",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Rejected probe thought",
+      toolCalls: [{ id: "tc_bad", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Q?" } }]
+    },
+    { id: "t2", role: "tool", toolCallId: "tc_bad", toolName: "lh_pose_probe", display: "hidden", content: JSON.stringify({ error: "bad args" }) },
+    { id: "a3", role: "assistant", agentRole: "prober", content: "", reasoning: "Empty failed thought", failed: true }
+  ];
+  await LH.store.saveChat(chat);
+  LH.ui.selectChat("j1ac", chat.id);
+  renderCurrentView();
+
+  assert.ok(doc.querySelector(".lh-turn-status.is-internal"), "lookup-only step renders internal status note");
+  assert.ok(doc.querySelector(".lh-turn-status.is-rejected"), "rejected-only step renders rejected status note");
+  assert.ok(doc.querySelector(".lh-turn-status.is-empty"), "empty failed step renders empty status note");
+  assert.equal(doc.querySelectorAll(".lh-think-details").length, 3, "thinking blocks stay collapsible and inspectable");
+  assert.equal(doc.querySelector(".lh-dock"), null, "no bare free dock rendered when status is error and pending is null");
+  const errBanner = doc.querySelector(".lh-session-err");
+  assert.ok(errBanner && errBanner.textContent.includes("bad args"), "error banner surfaces validation reason");
+  assert.ok(errBanner.querySelector('[data-lh-action="retry-chat"]'), "error banner provides retry button");
+});
+
+H.test("4.2 Legacy persisted questionless free dock shows recovery banner + retry-turn, while prose-backed free dock stays unchanged", async () => {
+  const env = await setupFullHarnessEnv({ currentView: "harness" });
+  const { LH, doc, renderCurrentView } = env;
+
+  // Legacy broken chat: free pending with empty prompt and thinking-only assistant turn
+  const broken = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Legacy Free Broken" });
+  broken.phase = "probe";
+  broken.status = "idle";
+  broken.pending = { kind: "free", toolCallId: null, toolName: null, payload: { prompt: "" }, answeredOnce: true, askedAt: 1 };
+  broken.messages = [
+    { id: "bk1", role: "user", display: "kickoff", content: "Goal" },
+    {
+      id: "ba1",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Rejected thought",
+      toolCalls: [{ id: "tc_b1", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Q?" } }]
+    },
+    { id: "bt1", role: "tool", toolCallId: "tc_b1", toolName: "lh_pose_probe", display: "hidden", content: JSON.stringify({ error: "rejected" }) }
+  ];
+  await LH.store.saveChat(broken);
+  LH.ui.selectChat("j1ac", broken.id);
+  renderCurrentView();
+
+  assert.ok(doc.querySelector(".lh-dock.type-free .lh-free-recovery-banner"), "questionless legacy free dock renders recovery banner");
+  assert.ok(doc.querySelector('.lh-dock.type-free [data-lh-action="retry-turn"]'), "questionless legacy free dock provides Retry Step button");
+
+  // Legitimate prose-backed free turn: assistant wrote a visible plain-text question -> no recovery banner / no retry-turn button
+  const legit = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Legit Free" });
+  legit.phase = "probe";
+  legit.status = "idle";
+  legit.pending = { kind: "free", toolCallId: null, toolName: null, payload: { prompt: "" }, answeredOnce: true, askedAt: 2 };
+  legit.messages = [
+    { id: "lk1", role: "user", display: "kickoff", content: "Goal" },
+    { id: "la1", role: "assistant", agentRole: "prober", content: "请说说你对带余除法的理解？" }
+  ];
+  await LH.store.saveChat(legit);
+  LH.ui.selectChat("j1ac", legit.id);
+  renderCurrentView();
+
+  assert.ok(doc.querySelector(".lh-dock.type-free"), "legitimate free dock renders");
+  assert.equal(doc.querySelector(".lh-free-recovery-banner"), null, "prose-backed free dock must not show recovery warning");
+  assert.equal(doc.querySelector('.lh-dock.type-free [data-lh-action="retry-turn"]'), null, "prose-backed free dock must not inject retry button");
+});
+
 H.run();
