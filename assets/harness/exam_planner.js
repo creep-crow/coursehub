@@ -42,7 +42,13 @@
   function recallAtExam(context, overlay) {
     const cache = new Map();
     return id => {
-      if (!cache.has(id)) cache.set(id, model.computeEffectiveRetrievability(overlay, context.index, id, context.time));
+      if (!cache.has(id)) {
+        const recall = model.computeEffectiveRetrievability(overlay, context.index, id, context.time);
+        const state = overlay.nodes[id];
+        // FSRS resets the review clock even after a failed answer. Until a
+        // repair succeeds, account for the observed mastery of this concept.
+        cache.set(id, state?.failed ? recall * state.p : recall);
+      }
       return cache.get(id);
     };
   }

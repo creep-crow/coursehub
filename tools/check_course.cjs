@@ -13,8 +13,8 @@
  *   5. KaTeX delimiters ($ / $$) are balanced and braces inside math are balanced.
  *   6. No U+FFFD replacement chars, no literal "undefined"/"[object Object]",
  *      no raw "<stdio.h>"-style unescaped includes inside <pre> blocks.
- *   7. --compile-c : extracts <pre class="code-snippet"> blocks containing main(
- *      and runs `gcc -fsyntax-only` on them (warnings only unless --strict).
+ *   7. --compile-c : builds complete C11/C++11 programs with GCC. Student exercises
+ *      explicitly marked data-snippet="student-skeleton" remain for the learner to complete.
  *   8. --stats : prints a per-chapter inventory table (use it before planning expansion).
  *   9. Optional graph, misconception and exam blueprint data have valid local references.
  *
@@ -46,6 +46,48 @@ if (!targets.length) {
 const QTYPES = new Set(['tf', 'calc', 'proof', 'code', 'mcq']);
 const DIFFS = new Set(['easy', 'medium', 'hard']);
 const CTYPES = new Set(['definition', 'theorem', 'lemma', 'example', 'warning', 'proposition', 'corollary', 'remark', 'algorithm', 'method', 'note', 'tip']);
+
+// Only the release packager declares which private source trees it omitted.
+const releaseFile = path.join(root, 'RELEASE.json');
+const omittedSources = new Set();
+if (fs.existsSync(releaseFile)) {
+  const dirs = JSON.parse(fs.readFileSync(releaseFile, 'utf8')).privateSourceDirectories;
+  if (!Array.isArray(dirs) || dirs.length !== 2 || !dirs.includes('lecture note') || !dirs.includes('exam paper')) {
+    throw new Error('RELEASE.json must identify both private source directories: lecture note and exam paper');
+  }
+  for (const dir of dirs) if (!fs.existsSync(path.join(root, dir))) omittedSources.add(dir);
+}
+
+const compilerCache = new Map();
+function findCompiler(name) {
+  if (compilerCache.has(name)) return compilerCache.get(name);
+  const windows = process.platform === 'win32';
+  const filename = windows ? `${name}.exe` : name;
+  const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
+  const searchPath = process.env[pathKey] || '';
+  const candidates = searchPath.split(path.delimiter).filter(Boolean)
+    .map(dir => path.join(dir.replace(/^"|"$/g, ''), filename));
+  if (windows && process.env.LOCALAPPDATA) {
+    const winget = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet');
+    candidates.push(path.join(winget, 'Links', filename));
+    const packages = path.join(winget, 'Packages');
+    if (fs.existsSync(packages)) {
+      for (const pkg of fs.readdirSync(packages).filter(p => p.startsWith('BrechtSanders.WinLibs')).sort()) {
+        candidates.push(path.join(packages, pkg, 'mingw64', 'bin', filename));
+      }
+    }
+  }
+  let compiler = null;
+  for (const candidate of candidates) {
+    if (!fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) continue;
+    try { fs.accessSync(candidate, fs.constants.X_OK); } catch { continue; }
+    const file = fs.realpathSync(candidate);
+    compiler = { file, env: { ...process.env, [pathKey]: path.dirname(file) + path.delimiter + searchPath } };
+    break;
+  }
+  compilerCache.set(name, compiler);
+  return compiler;
+}
 
 let totalErrors = 0;
 let totalWarnings = 0;
@@ -141,7 +183,21 @@ function checkCourse(cid) {
     mathCheck(m.overview.habitsEn, 'overview.habitsEn');
     mathCheck(m.overview.habitsZh, 'overview.habitsZh');
   }
-  for (const s of m.sources || []) if (typeof s === 'string' && !/^https?:|\s-\s/.test(s) && !fs.existsSync(path.join(root, s))) warn(`manifest.sources path not found: ${s}`);
+  if (Array.isArray(m.sources) && !m.sources.length && omittedSources.size === 2) {
+    console.log(`  [sources] ${cid}: private source filenames and both private directories intentionally omitted from this release`);
+  } else if (!Array.isArray(m.sources) || !m.sources.length) {
+    err('manifest.sources must list course sources');
+  }
+  let privateSourceCount = 0;
+  for (const source of Array.isArray(m.sources) ? m.sources : []) {
+    if (!nonEmpty(source)) { err('manifest.sources contains an empty or non-string reference'); continue; }
+    if (/^https?:\/\//i.test(source)) continue;
+    const parts = source.split(/[\\/]/);
+    if (path.isAbsolute(source) || parts.includes('..')) { err(`manifest.sources path must stay in the workspace: ${source}`); continue; }
+    if (omittedSources.has(parts[0])) { privateSourceCount++; continue; }
+    if (!fs.existsSync(path.join(root, source))) err(`manifest.sources path not found: ${source}`);
+  }
+  if (privateSourceCount) console.log(`  [sources] ${cid}: ${privateSourceCount} references to private source directories omitted from this release`);
 
   // ---------- chapters
   const seen = new Map();
@@ -360,24 +416,56 @@ function checkCourse(cid) {
     }
   }
 
-  // ---------- optional C syntax compile
+  // ---------- optional C/C++ compile and link (never executes course programs)
   if (flags.has('--compile-c')) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `cc-${cid}-`));
     const unesc = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-    let n = 0, bad = 0;
+    let checked = 0, failed = 0, skeletons = 0, tmp;
+    const results = new Map();
+    function languageOf(attrs, tokens) {
+      const declared = attrs.match(/\sdata-lang(?:uage)?\s*=\s*["']([^"']+)["']/i)?.[1];
+      const classes = [...attrs.matchAll(/\sclass\s*=\s*["']([^"']*)["']/gi)].map(m => m[1]).join(' ');
+      const language = (declared || classes.match(/(?:^|\s)lang(?:uage)?-([^\s]+)/i)?.[1])?.toLowerCase();
+      if (['cpp', 'c++', 'cxx', 'c++11'].includes(language)) return 'c++';
+      if (['c', 'c11', 'c99'].includes(language)) return 'c';
+      const cpp = /#\s*include\s*<(?:iostream|string|vector|iomanip)>|\bstd::|\b(?:cout|cin)\s*(?:<<|>>)|\btemplate\s*<|\bclass\s+\w+\s*[:{]|\[[&=\w\s,]*\]\s*(?:\([^()]*\)\s*)?\{/.test(tokens);
+      return cpp ? 'c++' : 'c';
+    }
     const scan = (str, label) => {
-      for (const pre of (typeof str === 'string' ? str : '').match(/<pre[\s\S]*?<\/pre>/g) || []) {
-        const code = unesc(pre.replace(/^<pre[^>]*>/, '').replace(/<\/pre>$/, ''));
-        if (!/\bmain\s*\(/.test(code) || !/#include/.test(code)) continue;
-        const isCpp = /#include\s*<(iostream|string|vector)>|std::|\bcout\b/.test(code);
-        const f = path.join(tmp, `s${n++}.${isCpp ? 'cpp' : 'c'}`);
-        fs.writeFileSync(f, code);
-        try {
-          execFileSync(isCpp ? 'g++' : 'gcc', [isCpp ? '-std=c++11' : '-std=c11', '-fsyntax-only', '-w', f], { stdio: 'pipe' });
-        } catch (e) {
-          bad++;
-          const msg = String(e.stderr || e.message).split('\n').find((l) => /error/.test(l)) || 'compile error';
-          (STRICT ? err : warn)(`${label}: snippet does not compile — ${msg.replace(f, 'snippet')}`);
+      for (const [, attrs, inner] of str.matchAll(/<pre\b([^>]*)>([\s\S]*?)<\/pre>/gi)) {
+        if (/\sdata-snippet\s*=\s*(["'])student-skeleton\1/i.test(attrs)) {
+          if (!/\.question(?:En|Zh)$/.test(label)) err(`${label}: student skeleton marker is only valid in a question`);
+          skeletons++;
+          continue;
+        }
+        const code = unesc(inner);
+        const tokens = code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ');
+        if (!/\bmain\s*\(/.test(tokens) || (!/#\s*include\b/.test(tokens) && !/\bmain\s*\([^)]*\)\s*\{/.test(tokens))) continue;
+        const language = languageOf(attrs + (inner.match(/^\s*<code\b([^>]*)>/i)?.[1] || ''), tokens);
+        checked++;
+        const key = language + '\0' + code;
+        if (!results.has(key)) {
+          const isCpp = language === 'c++';
+          const name = isCpp ? 'g++' : 'gcc';
+          const compiler = findCompiler(name);
+          let issue = '';
+          if (!compiler) issue = `${name} compiler not found`;
+          else {
+            tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), `cc-${cid}-`));
+            const output = path.join(tmp, process.platform === 'win32' ? 'program.exe' : 'program');
+            try {
+              execFileSync(compiler.file, [isCpp ? '-std=c++11' : '-std=c11', '-x', isCpp ? 'c++' : 'c', '-', '-o', output, '-lm'], {
+                cwd: tmp, env: compiler.env, input: code, encoding: 'utf8', stdio: 'pipe', windowsHide: true
+              });
+            } catch (e) {
+              const lines = String(e.stderr || e.message).trim().split(/\r?\n/);
+              issue = lines.find(s => /error:|undefined reference/.test(s)) || lines[0] || 'compiler failed';
+            }
+          }
+          results.set(key, issue);
+        }
+        if (results.get(key)) {
+          failed++;
+          (STRICT ? err : warn)(`${label}: snippet does not compile — ${results.get(key)}`);
         }
       }
     };
@@ -385,9 +473,13 @@ function checkCourse(cid) {
       if (typeof o === 'string') return scan(o, label);
       if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) walk(v, `${label}.${k}`);
     };
-    for (const c of m.chapters || []) if (rec.data[c.key]) walk(rec.data[c.key], c.key);
-    if (pe) walk(pe, 'pastExams');
-    console.log(`  [compile-c] ${n} complete programs compiled, ${bad} failed`);
+    try {
+      for (const c of m.chapters || []) if (rec.data[c.key]) walk(rec.data[c.key], c.key);
+      if (pe) walk(pe, 'pastExams');
+    } finally {
+      if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    }
+    console.log(`  [compile-c] ${checked} complete program blocks checked (${results.size} distinct), ${failed} failed; ${skeletons} student skeletons skipped`);
   }
 
   if (flags.has('--stats')) {

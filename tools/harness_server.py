@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve CourseHub, persist local harness state, bridge OpenAI-compatible APIs, and run optional verification sandbox (stdlib only)."""
+"""Serve CourseHub, persist local harness state, bridge provider APIs, and run optional verification sandbox (stdlib only)."""
 import argparse
 import hashlib
 import hmac
@@ -567,21 +567,27 @@ _SYMPY_PROBE_CACHE = {}
 def _find_c_compiler(name="gcc"):
     executable = shutil.which(name)
     local = os.environ.get("LOCALAPPDATA")
-    if executable or sys.platform != "win32" or not local or name != "gcc":
+    if executable:
+        # WinGet's PATH entry can be a link outside the compiler's DLL directory.
+        if sys.platform == "win32" and os.path.isabs(executable):
+            return str(Path(executable).resolve())
         return executable
+    if sys.platform != "win32" or not local or name not in ("gcc", "g++"):
+        return None
     winget = Path(local) / "Microsoft" / "WinGet"
-    link = winget / "Links" / "gcc.exe"
+    filename = f"{name}.exe"
+    link = winget / "Links" / filename
     if link.is_file():
         return str(link.resolve())
-    for binary in sorted(winget.glob("Packages/BrechtSanders.WinLibs*/mingw64/bin/gcc.exe")):
+    for binary in sorted(winget.glob(f"Packages/BrechtSanders.WinLibs*/mingw*/bin/{filename}")):
         if binary.is_file():
-            return str(binary)
+            return str(binary.resolve())
     return None
 
 
 def detect_toolchains(refresh=False, root=None):
     gcc = _find_c_compiler()
-    gxx = shutil.which("g++")
+    gxx = _find_c_compiler("g++")
     clang = shutil.which("clang")
     clangxx = shutil.which("clang++")
     py_exe = _find_python_executable(root=root)
@@ -786,7 +792,7 @@ def _run_subprocess_bounded(cmd, cwd, env, stdin_bytes=b"", timeout=10.0):
 def _compile_native(language, compiler, code, directory, env, timeout, sanitizers=False):
     if os.name == "nt" and os.path.isabs(compiler):
         # WinLibs compiler workers and compiled programs load DLLs from bin.
-        env["PATH"] = os.path.dirname(compiler) + os.pathsep + env.get("PATH", "")
+        env["PATH"] = os.pathsep.join(filter(None, (os.path.dirname(compiler), env.get("PATH"))))
     source = "main.c" if language == "c" else "main.cpp"
     binary = directory / ("main.exe" if os.name == "nt" else "main")
     (directory / source).write_bytes(code)
@@ -1702,7 +1708,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.fail(403, "Path not served", head=head)
         relative = path.lstrip("/") or "index.html"
         target = (self.server.root / relative).resolve()
-        allowed = {"assets", "courses"}
+        allowed = {"assets", "courses", "lecture note", "exam paper"}
         if not target.is_relative_to(self.server.root):
             return self.fail(403, "Path not served", head=head)
         parts = target.relative_to(self.server.root).parts
@@ -1940,11 +1946,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.fail(400, str(exc), code="BAD_REQUEST")
         except (OSError, http.client.HTTPException):
             if not started and not disconnected.is_set():
-                self.fail(
-                    502,
-                    "无法连接本地网关或读取响应：请确认 Magpie 已启动、地址和端口正确，且支持 OpenAI Chat Completions API",
-                    code="UPSTREAM_ERROR",
-                )
+                if is_loop:
+                    message = "无法连接本地网关或读取响应。请确认网关已启动，并检查端口、接口地址和所选 API 协议。"
+                else:
+                    message = "无法连接上游服务或读取响应。请检查服务地址、DNS、TLS 证书和所选 API 协议。"
+                self.fail(502, message, code="UPSTREAM_ERROR")
         finally:
             finished.set()
             if upstream:

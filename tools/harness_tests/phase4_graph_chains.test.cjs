@@ -212,7 +212,7 @@ function mountGraphHost(win, doc, courseId, gs, ctxOverride) {
 }
 
 H.test("1. Empty graph (norm === null) renders .lh-skeleton-section .lh-empty-state cleanly", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow({ loadCourses: false });
   const html = LH.graphUi.renderCourseGraphSection({ courseId: "empty" }, "empty", null, {});
   const host = doc.createElement("div");
@@ -222,7 +222,7 @@ H.test("1. Empty graph (norm === null) renders .lh-skeleton-section .lh-empty-st
 });
 
 H.test("2. Standalone LH.graphUi works with omitted helpers via built-in fallbacks", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   const norm = normalizeGraph(win.CourseHub.get("j1ac").data.graph);
   const gs = { chapter: "", selectedNodeId: "", showOutline: false };
@@ -238,7 +238,7 @@ H.test("2. Standalone LH.graphUi works with omitted helpers via built-in fallbac
 });
 
 H.test("3. Balanced multi-rank row wrapping on mfc (87 nodes) caps every sub-row at <= 6 columns", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const mfcGraph = win.CourseHub.get("mfc").data.graph;
   assert.strictEqual(mfcGraph.nodes.length, 87, "mfc graph has 87 nodes");
@@ -266,7 +266,7 @@ H.test("3. Balanced multi-rank row wrapping on mfc (87 nodes) caps every sub-row
 });
 
 H.test("4. Zoom controls preserve 1:1 native width at zoom=1 and scale width/height on zoom-in/out/reset/fit", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "", showOutline: false };
   const { host, renderHost } = mountGraphHost(win, doc, "j1ac", gs);
@@ -312,7 +312,7 @@ H.test("4. Zoom controls preserve 1:1 native width at zoom=1 and scale width/hei
 });
 
 H.test("5. Multi-premise hyperedges in j1ac render .lh-graph-junction circles with ref/partial tooltips and highlighting", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "j1ac:ch3:5b433b71", showOutline: false };
   const { host } = mountGraphHost(win, doc, "j1ac", gs);
@@ -340,7 +340,7 @@ H.test("5. Multi-premise hyperedges in j1ac render .lh-graph-junction circles wi
 });
 
 H.test("6. Live search input spotlights matching nodes (.is-search-match / .is-search-dim) without removing nodes", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "", showOutline: false };
   const { host } = mountGraphHost(win, doc, "j1ac", gs);
@@ -373,7 +373,7 @@ H.test("6. Live search input spotlights matching nodes (.is-search-match / .is-s
 });
 
 H.test("7. Canvas background drag-pan and Ctrl+Wheel cursor-centered zoom update scroll & SVG size", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "", showOutline: false };
   const { host } = mountGraphHost(win, doc, "j1ac", gs);
@@ -402,7 +402,7 @@ H.test("7. Canvas background drag-pan and Ctrl+Wheel cursor-centered zoom update
 });
 
 H.test("8. Preserves existing DOM selectors (.lh-graph-outline, inspector) and returns false for ui.js actions", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "j1ac:ch5:02cf69b1", showOutline: true };
   const { host } = mountGraphHost(win, doc, "j1ac", gs);
@@ -424,7 +424,7 @@ H.test("8. Preserves existing DOM selectors (.lh-graph-outline, inspector) and r
 });
 
 H.test("9. Chains mode renders chapter folders and Personal Library propositions", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   await LH.store.saveProposition({
     id: "prop_chain_1",
@@ -450,7 +450,7 @@ H.test("9. Chains mode renders chapter folders and Personal Library propositions
 });
 
 H.test("10. Chains keyboard nav: Search ArrowDown -> ArrowRight expand -> ArrowDown/Up -> Layer 3 premises -> ArrowLeft collapse", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const gs = { chapter: "", selectedNodeId: "", showOutline: false, viewMode: "chains" };
   const { host } = mountGraphHost(win, doc, "j1ac", gs);
@@ -519,7 +519,7 @@ H.test("10. Chains keyboard nav: Search ArrowDown -> ArrowRight expand -> ArrowD
 });
 
 H.test("11. Space toggles multi-node context checkboxes and shows selection bar", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootHarnessGraphWindow();
   const gs = {
     chapter: "",
@@ -553,7 +553,7 @@ H.test("11. Space toggles multi-node context checkboxes and shows selection bar"
 });
 
 H.test("12. Launching startTeach & startPractice with checked nodes passes multi-node anchor & navigates", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   const gs = {
     chapter: "",
@@ -584,7 +584,7 @@ H.test("12. Launching startTeach & startPractice with checked nodes passes multi
 });
 
 H.test("13. Evidence state from LH.store colors graph nodes in both Canvas and Chains views", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow();
   await LH.store.addEvidence({
     courseId: "j1ac",
@@ -619,7 +619,7 @@ H.test("13. Evidence state from LH.store colors graph nodes in both Canvas and C
 });
 
 H.test("14. XSS payload in synthetic graph node/edge/search is strictly escaped", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc, LH } = await bootHarnessGraphWindow({ loadCourses: false });
   const xss = '<img src=x onerror="window.__xss=1">';
   const synGraph = {

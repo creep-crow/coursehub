@@ -658,9 +658,10 @@
     if (btn) {
       btn.innerHTML = theme.mode === "dark" ? SUN_ICON_SVG : MOON_ICON_SVG;
       btn.setAttribute("data-lh-icon-mode", theme.mode);
-      btn.setAttribute("aria-label", theme.mode === "dark"
-        ? "切换为浅色主题 / Switch to Light Mode"
-        : "切换为深色主题 / Switch to Dark Mode");
+      const zh = theme.mode === "dark" ? "切换为浅色主题" : "切换为深色主题";
+      const en = theme.mode === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
+      const classes = d.body?.classList;
+      btn.setAttribute("aria-label", classes?.contains("lang-en") ? en : classes?.contains("lang-zh") ? zh : `${zh} / ${en}`);
     }
   }
 

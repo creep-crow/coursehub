@@ -213,7 +213,11 @@
     const hits = [];
     if (opts.claim === "cauchy" && adjacentGap < epsilon && tailGap >= epsilon) hits.push("M-SAS-ADJ-CAUCHY");
     if (opts.claim === "limit" && Math.abs(even - odd) >= 2 * epsilon) hits.push("M-SAS-LIMSUP-DROP");
-    return result(!hits.length, hits, { n, adjacentGap, tailGap, even, odd, sampledLimsup: Math.max(even, odd) });
+    // A single observed pair outside the claimed Cauchy bound refutes this cutoff,
+    // even when it does not exhibit the adjacent-increment misconception.
+    const sampledGap = Math.max(...values.values()) - Math.min(...values.values());
+    const cauchyMismatch = opts.claim === "cauchy" && sampledGap >= epsilon;
+    return result(!hits.length && !cauchyMismatch, hits, { n, adjacentGap, tailGap, even, odd, sampledLimsup: Math.max(even, odd) });
   }
 
   function integer(x) {
@@ -631,7 +635,7 @@
           if (spec.kind === "quantifiers") return grade(checkQuantifierOrder(answer), "CHECKS_PASSED");
           if (spec.kind === "citations") return grade(checkProofCircularity(context.targetNodeId, answer, context.graph), "CHECKS_PASSED");
           if (spec.kind === "sequence") return grade(inspectSequence(answer, spec), "CHECKS_PASSED");
-          if (spec.kind === "complex") return grade(checkComplexEquiv(answer, spec.expected));
+          if (spec.kind === "complex") return grade(checkComplexEquiv(answer, spec.expected, spec.tolerance));
           // Ordinary math-pad expressions share the numeric equivalence path.
         case "numeric":
           if (spec.expected == null) break;

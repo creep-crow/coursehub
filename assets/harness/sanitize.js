@@ -273,7 +273,7 @@
           j++;
         }
         if (found !== -1) {
-          out += addInlineToken(text.slice(i, found + 2));
+          out += addInlineToken(text.slice(i, found + 2), i, found + 2);
           i = found + 2;
           continue;
         }
@@ -293,7 +293,7 @@
           j++;
         }
         if (found !== -1) {
-          out += addInlineToken(text.slice(i, found + 2));
+          out += addInlineToken(text.slice(i, found + 2), i, found + 2);
           i = found + 2;
           continue;
         }
@@ -313,7 +313,7 @@
           j++;
         }
         if (found !== -1 && found > i + 2) {
-          out += addInlineToken(text.slice(i, found + 2));
+          out += addInlineToken(text.slice(i, found + 2), i, found + 2);
           i = found + 2;
           continue;
         }
@@ -329,25 +329,24 @@
         if (nextCh && !/\s/.test(nextCh)) {
           let j = i + 1;
           let found = -1;
+          let nextDelimiter = false;
           while (j < n) {
             if (text[j] === "\n" && text[j + 1] === "\n") break;
-            if (text[j] === "$" && text[j + 1] !== "$" && !isEscapedAt(text, j)) {
+            if (text[j] === "$" && !isEscapedAt(text, j)) {
+              nextDelimiter = true;
               const prevCh = text[j - 1];
               const afterCh = text[j + 1];
-              // Closing $ must not be preceded by whitespace and must not be followed by a digit
-              if (prevCh && !/\s/.test(prevCh) && (!afterCh || !/[0-9]/.test(afterCh))) {
-                found = j;
-                break;
-              }
+              if (afterCh !== "$" && !/\s/.test(prevCh) && (!afterCh || !/[0-9]/.test(afterCh))) found = j;
+              break;
             }
             j++;
           }
           if (found !== -1) {
-            out += addInlineToken(text.slice(i, found + 1));
+            out += addInlineToken(text.slice(i, found + 1), i, found + 1);
             i = found + 1;
             continue;
           }
-          noCloseDollar = true;
+          noCloseDollar = !nextDelimiter;
         }
       }
 
@@ -368,8 +367,19 @@
   function splitTableRow(line) {
     let s = line.trim();
     if (s.startsWith("|")) s = s.slice(1);
-    if (s.endsWith("|")) s = s.slice(0, -1);
-    return s.split("|").map((c) => c.trim());
+    if (s.endsWith("|") && !isEscapedAt(s, s.length - 1)) s = s.slice(0, -1);
+    const cells = [];
+    let cell = "";
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== "|") cell += s[i];
+      else if (isEscapedAt(s, i)) cell = cell.slice(0, -1) + "|";
+      else {
+        cells.push(cell.trim());
+        cell = "";
+      }
+    }
+    cells.push(cell.trim());
+    return cells;
   }
 
   const MAX_BLOCKQUOTE_DEPTH = 8;
@@ -702,16 +712,51 @@
       s = s.replace(/\u0000P(\d+)\u0000/g, (_, i) => preTokens[Number(i)]);
     }
 
-    return s.replace(/\n{3,}/g, "\n\n").trim();
+    return s.trim();
   }
 
   /* ------------------------------------------------------------------ renderMath */
+
+  // KaTeX auto-render treats every pair of dollar signs as math. Isolate literal
+  // dollars before it runs, using the same delimiter rules as the Markdown pass.
+  function protectLiteralDollars(el) {
+    const doc = el.ownerDocument;
+    if (!doc?.createTreeWalker) return;
+    const walker = doc.createTreeWalker(el, 4); // SHOW_TEXT
+    const nodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.data.includes("$") && !node.parentElement?.closest("pre,code,script,style,textarea,option,noscript,.katex,.lh-literal-dollar")) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const text = node.data;
+      const spans = [];
+      extractMathSpans(text, (_math, start, end) => { spans.push([start, end]); return ""; });
+      let cursor = 0, span = 0, fragment;
+      for (let i = text.indexOf("$"); i !== -1; i = text.indexOf("$", i + 1)) {
+        while (span < spans.length && i >= spans[span][1]) span++;
+        if (span < spans.length && i >= spans[span][0]) continue;
+        if (!fragment) fragment = doc.createDocumentFragment();
+        fragment.append(text.slice(cursor, i));
+        const literal = doc.createElement("span");
+        literal.className = "lh-literal-dollar";
+        literal.textContent = "$";
+        fragment.appendChild(literal);
+        cursor = i + 1;
+      }
+      if (fragment) {
+        fragment.append(text.slice(cursor));
+        node.replaceWith(fragment);
+      }
+    }
+  }
 
   function renderMath(el) {
     if (!el) return;
     if (typeof window.renderMathInElement !== "function") return;
     try {
+      protectLiteralDollars(el);
       window.renderMathInElement(el, {
+        ignoredClasses: ["lh-literal-dollar", "katex"],
         delimiters: [
           { left: "$$", right: "$$", display: true },
           { left: "\\[", right: "\\]", display: true },

@@ -12,6 +12,29 @@ const assert = require("node:assert/strict");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const tests = [];
+const channelHandles = new Set();
+const { BroadcastChannel, MessageChannel } = require("node:worker_threads");
+
+class TestBroadcastChannel extends BroadcastChannel {
+  constructor(...args) {
+    super(...args);
+    channelHandles.add(this);
+  }
+}
+
+class TestMessageChannel extends MessageChannel {
+  constructor() {
+    super();
+    channelHandles.add(this.port1);
+    channelHandles.add(this.port2);
+  }
+}
+
+class SkippedTest extends Error {}
+
+function skip(reason) {
+  throw new SkippedTest(reason);
+}
 
 function test(name, fn) {
   tests.push({ name, fn });
@@ -19,18 +42,33 @@ function test(name, fn) {
 
 async function run() {
   let failed = 0;
+  let skipped = 0;
   for (const t of tests) {
+    const unfinished = () => {
+      console.log(`FAIL ${t.name} (event loop drained while the test was pending)`);
+      process.exitCode = 1;
+    };
+    process.once("beforeExit", unfinished);
     try {
       await t.fn();
       console.log("PASS " + t.name);
     } catch (e) {
-      failed++;
-      console.log("FAIL " + t.name);
-      console.log("     " + (e && e.stack ? e.stack.split("\n").slice(0, 6).join("\n     ") : e));
+      if (e instanceof SkippedTest) {
+        skipped++;
+        console.log(`SKIP ${t.name} (${e.message})`);
+      } else {
+        failed++;
+        console.log("FAIL " + t.name);
+        console.log("     " + (e && e.stack ? e.stack.split("\n").slice(0, 6).join("\n     ") : e));
+      }
+    } finally {
+      process.removeListener("beforeExit", unfinished);
+      for (const handle of channelHandles) handle.close();
+      channelHandles.clear();
     }
   }
   const file = path.basename(process.argv[1] || "");
-  console.log(`${file}: ${tests.length - failed}/${tests.length} passed`);
+  console.log(`${file}: ${tests.length - failed - skipped} passed, ${failed} failed, ${skipped} skipped`);
   if (failed) process.exit(1);
 }
 
@@ -78,6 +116,9 @@ function createContext(extra) {
     TextDecoder,
     AbortController,
     AbortSignal,
+    DOMException,
+    BroadcastChannel,
+    MessageChannel,
     URL,
     structuredClone,
     performance,
@@ -88,6 +129,8 @@ function createContext(extra) {
     navigator: { userAgent: "node-test" }
   };
   Object.assign(win, extra || {});
+  if (win.BroadcastChannel === BroadcastChannel) win.BroadcastChannel = TestBroadcastChannel;
+  if (win.MessageChannel === MessageChannel) win.MessageChannel = TestMessageChannel;
   win.window = win;
   win.globalThis = win;
   win.self = win;
@@ -208,20 +251,21 @@ function assistantSse({ content, reasoning, toolCalls }) {
 }
 
 function tryRequire(name) {
-  const candidates = [name, path.join("/tmp/lh-deps/node_modules", name)];
-  for (const c of candidates) {
-    try {
-      return require(c);
-    } catch (_) {
-      /* next */
-    }
+  let resolved;
+  try {
+    resolved = require.resolve(name);
+  } catch (err) {
+    if (err.code === "MODULE_NOT_FOUND") return null;
+    throw err;
   }
-  return null;
+  // Loading a broken installation must fail the test, not silently skip it.
+  return require(resolved);
 }
 
 module.exports = {
   ROOT,
   assert,
+  skip,
   test,
   run,
   createContext,

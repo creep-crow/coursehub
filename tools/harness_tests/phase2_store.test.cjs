@@ -37,10 +37,7 @@ function deepContainsString(obj, needle) {
 
 H.test("IDB v1 -> v2 upgrade preserves all legacy data and supports new stores", async () => {
   const fidb = H.tryRequire("fake-indexeddb");
-  if (!fidb) {
-    console.log("SKIP IDB v1 -> v2 upgrade (fake-indexeddb not installed)");
-    return;
-  }
+  if (!fidb) H.skip("fake-indexeddb not installed");
 
   const dbName = "lh-upgrade-v1-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
   const v1Stores = ["settings", "chats", "cardThreads", "evidence", "auth", "prompts"];
@@ -479,10 +476,7 @@ H.test("tombstones block stale saveChat and saveCandidate across reloads and pre
 
 H.test("cross-context stale write rejection via real IDB transaction CAS (F03)", async () => {
   const fidb = H.tryRequire("fake-indexeddb");
-  if (!fidb) {
-    console.log("SKIP cross-context IDB CAS (fake-indexeddb not installed)");
-    return;
-  }
+  if (!fidb) H.skip("fake-indexeddb not installed");
 
   const dbName = "lh-cas-idb-" + Date.now();
   const ctxA = makeStoreCtx({ indexedDB: fidb.indexedDB, IDBKeyRange: fidb.IDBKeyRange, BroadcastChannel });
@@ -515,7 +509,7 @@ H.test("cross-context stale write rejection via real IDB transaction CAS (F03)",
   assert.equal(sB.getChat(chatA.id).messages[0].content, "A edit");
 
   // Also test WITHOUT BroadcastChannel (pure IDB transaction CAS across contexts)
-  const ctxC = makeStoreCtx({ indexedDB: fidb.indexedDB, IDBKeyRange: fidb.IDBKeyRange });
+  const ctxC = makeStoreCtx({ BroadcastChannel: undefined, indexedDB: fidb.indexedDB, IDBKeyRange: fidb.IDBKeyRange });
   const sC = ctxC.LearnHarness.store;
   await sC.init({ backend: sC.createIdbBackend(dbName) });
   const staleRefC = sC.getChat(chatA.id); // rev 2
@@ -624,10 +618,7 @@ H.test("setKeyRemembered migrates key without re-entering and preserves URL bind
 });
 
 H.test("BroadcastChannel syncs propositions, candidates, and deletes across tabs", async () => {
-  if (typeof BroadcastChannel === "undefined") {
-    console.log("SKIP BroadcastChannel propositions sync (BroadcastChannel unavailable)");
-    return;
-  }
+  if (typeof BroadcastChannel === "undefined") H.skip("BroadcastChannel unavailable");
   const ctxA = makeStoreCtx({ BroadcastChannel });
   const ctxB = makeStoreCtx({ BroadcastChannel });
   const sA = ctxA.LearnHarness.store;

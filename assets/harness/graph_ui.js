@@ -30,9 +30,15 @@
     return String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ESC_MAP[ch]);
   }
 
+  function graphLabel(zh, en) {
+    const classes = window.document?.body?.classList;
+    if (!en || zh === en) return zh;
+    return classes?.contains("lang-en") ? en : classes?.contains("lang-zh") ? zh : `${zh} / ${en}`;
+  }
+
   function defaultBi(zh, en, escFn) {
     const e = escFn || defaultEsc;
-    if (!en) return `<span class="zh-inline">${e(zh)}</span>`;
+    if (!en || !zh || en === zh) return e(zh || en);
     return `<span class="zh-inline">${e(zh)}</span><span class="en-block-secondary lh-bi-sep">${e(en)}</span>`;
   }
 
@@ -59,6 +65,7 @@
 
   function defaultGraphNodeTitle(n) {
     if (!n) return "";
+    if (window.document?.body?.classList.contains("lang-en") && (n.titleEn || n.labelEn)) return n.titleEn || n.labelEn;
     return n.titleZh || n.labelZh || n.title || n.titleEn || n.labelEn || n.id;
   }
 
@@ -198,7 +205,7 @@
       }
       .lh-graph-search-input {
         width: 100%;
-        min-width: 140px;
+        min-width: 0;
         padding: 5px 10px;
         border-radius: 7px;
         border: 1px solid var(--border-color, #dfe3ea);
@@ -292,6 +299,7 @@
         }
         .lh-graph-search-wrap {
           flex: 1 1 100%;
+          min-width: 0;
           max-width: 100%;
         }
         .lh-graph-search-input {
@@ -1004,8 +1012,8 @@
 
     return `
       <div class="lh-graph-pane">
-        <div class="lh-course-svg-wrap" tabindex="0" role="region" aria-label="课程图谱，可拖拽平移与双指缩放 / Pannable and pinch-zoomable course graph" data-lh-native-w="${svgW}" data-lh-native-h="${svgH}">
-          <svg data-lh-detail="${zoom >= 0.75 ? "high" : "low"}" width="${displayW}" height="${displayH}" viewBox="0 0 ${svgW} ${svgH}" style="width:${displayW}px;height:${displayH}px;max-width:none;" role="img" aria-label="课程知识依赖图">
+        <div class="lh-course-svg-wrap" tabindex="0" role="region" aria-label="${defaultEsc(graphLabel("课程图谱，可拖拽平移与双指缩放", "Pannable and pinch-zoomable course graph"))}" data-lh-native-w="${svgW}" data-lh-native-h="${svgH}">
+          <svg data-lh-detail="${zoom >= 0.75 ? "high" : "low"}" width="${displayW}" height="${displayH}" viewBox="0 0 ${svgW} ${svgH}" style="width:${displayW}px;height:${displayH}px;max-width:none;" role="group" aria-label="${defaultEsc(graphLabel("课程知识依赖图", "Course knowledge graph"))}">
             <defs>
               <marker id="lhCourseArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong, #64748b)" />
@@ -1116,7 +1124,7 @@
               ${
                 isExpandable
                   ? `<button type="button" class="lh-chain-toggle" aria-label="${esc(
-                      isNodeExpanded ? "折叠推导前提" : "展开推导前提"
+                      isNodeExpanded ? graphLabel("折叠推导前提", "Collapse premises") : graphLabel("展开推导前提", "Expand premises")
                     )}" data-lh-action="chains-toggle-derivation" data-lh-deriv-key="${esc(nodeKey)}">${
                       isNodeExpanded ? "▾" : "▸"
                     }</button>`
@@ -1124,7 +1132,7 @@
               }
               <input type="checkbox" class="lh-chain-check" data-lh-action="chains-toggle-check" data-lh-node-id="${esc(
                 n.id
-              )}" ${isChecked ? "checked" : ""} aria-label="${esc("选择 " + title)}" />
+              )}" ${isChecked ? "checked" : ""} aria-label="${esc(graphLabel("选择 " + title, "Select " + title))}" />
               <span class="lh-ev-dot state-${esc(st)}" aria-hidden="true"></span>
               <span class="lh-chain-title">${esc(title)}</span>
               <span class="lh-chain-meta">
@@ -1166,7 +1174,7 @@
                   <span class="lh-chain-spacer" aria-hidden="true"></span>
                   <input type="checkbox" class="lh-chain-check" data-lh-action="chains-toggle-check" data-lh-node-id="${esc(
                     premId
-                  )}" ${isPremChecked ? "checked" : ""} aria-label="${esc("选择前置 " + premTitle)}" />
+                  )}" ${isPremChecked ? "checked" : ""} aria-label="${esc(graphLabel("选择前置 " + premTitle, "Select prerequisite " + premTitle))}" />
                   <span class="lh-ev-dot state-${esc(premSt)}" aria-hidden="true"></span>
                   <span class="lh-chain-title">← ${esc(premTitle)}</span>
                   <span class="lh-chain-meta">
@@ -1250,14 +1258,14 @@
                  data-lh-expanded="${isPropExpanded ? "true" : "false"}">
               ${
                 isExpandable
-                  ? `<button type="button" class="lh-chain-toggle" data-lh-action="chains-toggle-derivation" data-lh-deriv-key="${esc(
+                  ? `<button type="button" class="lh-chain-toggle" aria-label="${esc(isPropExpanded ? graphLabel("折叠前提", "Collapse premises") : graphLabel("展开前提", "Expand premises"))}" data-lh-action="chains-toggle-derivation" data-lh-deriv-key="${esc(
                       propRowKey
                     )}">${isPropExpanded ? "▾" : "▸"}</button>`
                   : `<span class="lh-chain-spacer" aria-hidden="true"></span>`
               }
               <input type="checkbox" class="lh-chain-check" data-lh-action="chains-toggle-check" data-lh-node-id="${esc(
                 checkId
-              )}" ${isChecked ? "checked" : ""} aria-label="${esc("选择命题 " + (p.title || p.id))}" />
+              )}" ${isChecked ? "checked" : ""} aria-label="${esc(graphLabel("选择命题 " + (p.title || p.id), "Select proposition " + (p.title || p.id)))}" />
               <span class="lh-chain-title">${esc(p.title || p.id)}</span>
               <span class="lh-chain-meta">${p.canonicalNodeId && norm.nodeMap.has(p.canonicalNodeId) ? `<button type="button" class="lh-dep-chip" data-lh-action="select-graph-node" data-lh-node-id="${esc(p.canonicalNodeId)}">${esc(p.canonicalRelation)} · ${esc(graphNodeTitle(norm.nodeMap.get(p.canonicalNodeId)))}</button>` : bi("个人命题", "Personal")}</span>
             </div>
@@ -1313,7 +1321,7 @@
     const selectionBar =
       checkedCount > 0
         ? `
-        <div class="lh-chains-selection-bar" role="region" aria-label="已选推演上下文">
+        <div class="lh-chains-selection-bar" role="region" aria-label="${defaultEsc(graphLabel("已选推演上下文", "Selected study context"))}">
           <span>${bi(`已选 ${checkedCount} 个节点作为推演上下文`, `${checkedCount} node(s) selected as context`)}</span>
           <div class="lh-chains-selection-actions">
             <button type="button" class="lh-btn primary" data-lh-action="chains-teach-checked">${bi(
@@ -1338,7 +1346,7 @@
     return `
       <div class="lh-chains-view">
         ${selectionBar}
-        <div class="lh-chain-tree" tabindex="0" role="tree" aria-label="推导链树视图 / Derivation Chains Explorer">
+        <div class="lh-chain-tree" tabindex="0" role="tree" aria-label="${defaultEsc(graphLabel("推导链树视图", "Derivation chains explorer"))}">
           ${treeRows}
         </div>
       </div>
@@ -1392,7 +1400,7 @@
       })</button>`,
       ...presentChapters.map((ck) => {
         const ch = chapters.find((c) => c.key === ck);
-        const label = ch ? ch.navZh || ck : ck;
+        const label = ch ? graphLabel(ch.navZh || ck, ch.navEn) : ck;
         const cnt = norm.nodes.filter((n) => nodeChapterKey(n) === ck).length;
         return `<button type="button" class="lh-filter-pill ${
           state.chapter === ck ? "active" : ""
@@ -1402,12 +1410,12 @@
 
     const chapterSelectHtml =
       presentChapters.length > 7
-        ? `<select id="lhGraphChapterSelect" class="lh-select lh-graph-ch-select" aria-label="按章节跳转">
-            <option value="" ${!state.chapter ? "selected" : ""}>全部章节 (${norm.nodes.length})</option>
+        ? `<select id="lhGraphChapterSelect" class="lh-select lh-graph-ch-select" aria-label="${defaultEsc(graphLabel("按章节跳转", "Filter by chapter"))}">
+            <option value="" ${!state.chapter ? "selected" : ""}>${esc(graphLabel("全部章节", "All chapters"))} (${norm.nodes.length})</option>
             ${presentChapters
               .map((ck) => {
                 const ch = chapters.find((c) => c.key === ck);
-                const label = ch ? ch.navZh || ck : ck;
+                const label = ch ? graphLabel(ch.navZh || ck, ch.navEn) : ck;
                 const cnt = norm.nodes.filter((n) => nodeChapterKey(n) === ck).length;
                 return `<option value="${esc(ck)}" ${state.chapter === ck ? "selected" : ""}>${esc(
                   label
@@ -1509,44 +1517,44 @@
             )}</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="lh-btn" data-lh-action="toggle-graph-outline">${
+            <button type="button" class="lh-btn" data-lh-action="toggle-graph-outline" aria-expanded="${state.showOutline && !isChains}" ${isChains ? "hidden" : ""}>${
               state.showOutline ? bi("收起节点清单", "Hide Node List") : bi("键盘/列表视图", "Accessible Node List")
             }</button>
           </div>
         </div>
 
-        <div class="lh-graph-toolbar" role="toolbar" aria-label="图谱视图与缩放控制">
-          <div class="lh-graph-view-switch" role="group" aria-label="图谱视图模式">
+        <div class="lh-graph-toolbar" role="toolbar" aria-label="${defaultEsc(graphLabel("图谱视图与缩放控制", "Graph view and zoom controls"))}">
+          <div class="lh-graph-view-switch" role="group" aria-label="${defaultEsc(graphLabel("图谱视图模式", "Graph view"))}">
             <button type="button" class="lh-view-tab ${
               !isChains ? "active" : ""
-            }" data-lh-action="graph-view-mode" data-lh-mode="canvas">${bi("画布图谱", "Canvas")}</button>
+            }" aria-pressed="${!isChains}" data-lh-action="graph-view-mode" data-lh-mode="canvas">${bi("画布图谱", "Canvas")}</button>
             <button type="button" class="lh-view-tab ${
               isChains ? "active" : ""
-            }" data-lh-action="graph-view-mode" data-lh-mode="chains">${bi("推导链视图", "Chains")}</button>
+            }" aria-pressed="${isChains}" data-lh-action="graph-view-mode" data-lh-mode="chains">${bi("推导链视图", "Chains")}</button>
           </div>
 
           <div class="lh-graph-search-wrap">
             <input id="lhGraphSearchInput" class="lh-graph-search-input" type="search" value="${esc(
               state.searchQuery
-            )}" placeholder="${esc("搜索概念 / 定理 / 编号…")}" aria-label="搜索图谱节点" />
+            )}" placeholder="${esc(graphLabel("搜索概念、定理或编号…", "Search concepts, theorems or IDs…"))}" aria-label="${defaultEsc(graphLabel("搜索图谱节点", "Search graph nodes"))}" />
             <span id="lhGraphSearchCount" class="lh-graph-search-count">${esc(countLabel)}</span>
             ${
               state.searchQuery
-                ? `<button type="button" class="lh-mini-btn" data-lh-action="graph-clear-search" aria-label="清除搜索">✕</button>`
+                ? `<button type="button" class="lh-mini-btn" data-lh-action="graph-clear-search" aria-label="${defaultEsc(graphLabel("清除搜索", "Clear search"))}">✕</button>`
                 : ""
             }
           </div>
 
           ${
             !isChains
-              ? `<div class="lh-graph-zoom-controls" role="group" aria-label="画布缩放控制">
-                  <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-out" title="${esc("缩小")}">−</button>
+              ? `<div class="lh-graph-zoom-controls" role="group" aria-label="${defaultEsc(graphLabel("画布缩放控制", "Canvas zoom controls"))}">
+                  <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-out" aria-label="${esc(graphLabel("缩小", "Zoom out"))}">−</button>
                   <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-reset" title="${esc(
-                    "重置 100%"
+                    graphLabel("重置 100%", "Reset to 100%")
                   )}">${zoomPct}%</button>
-                  <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-in" title="${esc("放大")}">+</button>
+                  <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-in" aria-label="${esc(graphLabel("放大", "Zoom in"))}">+</button>
                   <button type="button" class="lh-mini-btn" data-lh-action="graph-zoom-fit" title="${esc(
-                    "适应容器宽度"
+                    graphLabel("适应容器宽度", "Fit canvas width")
                   )}">${bi("适应窗口", "Fit")}</button>
                 </div>`
               : ""
@@ -1575,7 +1583,7 @@
         ${outlineHtml}
         <div class="lh-graph-layout">
           ${mainGraphPane}
-          <aside class="lh-graph-inspector" aria-label="节点详情">
+          <aside class="lh-graph-inspector" aria-label="${defaultEsc(graphLabel("节点详情", "Node details"))}">
             ${inspectorHtml}
           </aside>
         </div>
@@ -1880,6 +1888,7 @@
     treeEl.__lhTreeBound = true;
 
     treeEl.addEventListener("keydown", (e) => {
+      if (e.target !== treeEl || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
       const env = treeEl.__lhStateEnv;
       if (!env || !env.gs) return;
       const { gs, helpers } = env;
@@ -1892,39 +1901,23 @@
       const curRow = rows[activeIdx];
 
       const key = e.key;
-      if (key === "ArrowDown") {
-        e.preventDefault();
-        const nextIdx = curIdx < 0 ? 0 : Math.min(rows.length - 1, curIdx + 1);
-        const nextRow = rows[nextIdx];
-        const nextKey = nextRow.getAttribute("data-lh-row-key") || "";
-        const nextNodeId = nextRow.getAttribute("data-lh-node-id") || "";
-        gs.focusedRowKey = nextKey;
-        rows.forEach((r, i) => r.classList.toggle("is-focused", i === nextIdx));
-        if (nextNodeId && !nextNodeId.startsWith("prop:") && nextNodeId !== gs.selectedNodeId) {
-          gs.selectedNodeId = nextNodeId;
+      function focusRow(row) {
+        const nodeId = row.getAttribute("data-lh-node-id") || "";
+        gs.focusedRowKey = row.getAttribute("data-lh-row-key") || "";
+        treeEl.setAttribute("aria-activedescendant", row.id);
+        rows.forEach(item => item.classList.toggle("is-focused", item === row));
+        if (nodeId && !nodeId.startsWith("prop:") && nodeId !== gs.selectedNodeId) {
+          gs.selectedNodeId = nodeId;
           gs._restoreTreeFocus = true;
           helpers.refresh();
-        } else if (typeof nextRow.scrollIntoView === "function") {
-          nextRow.scrollIntoView({ block: "nearest" });
-        }
-        return;
+        } else row.scrollIntoView?.({ block: "nearest" });
       }
 
-      if (key === "ArrowUp") {
+      if (["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
         e.preventDefault();
-        const prevIdx = Math.max(0, curIdx - 1);
-        const prevRow = rows[prevIdx];
-        const prevKey = prevRow.getAttribute("data-lh-row-key") || "";
-        const prevNodeId = prevRow.getAttribute("data-lh-node-id") || "";
-        gs.focusedRowKey = prevKey;
-        rows.forEach((r, i) => r.classList.toggle("is-focused", i === prevIdx));
-        if (prevNodeId && !prevNodeId.startsWith("prop:") && prevNodeId !== gs.selectedNodeId) {
-          gs.selectedNodeId = prevNodeId;
-          gs._restoreTreeFocus = true;
-          helpers.refresh();
-        } else if (typeof prevRow.scrollIntoView === "function") {
-          prevRow.scrollIntoView({ block: "nearest" });
-        }
+        const index = key === "Home" ? 0 : key === "End" ? rows.length - 1 :
+          Math.max(0, Math.min(rows.length - 1, curIdx + (key === "ArrowUp" ? -1 : 1)));
+        focusRow(rows[index]);
         return;
       }
 
@@ -1947,15 +1940,7 @@
         } else if (activeIdx + 1 < rows.length) {
           const child = rows[activeIdx + 1];
           if (child.getAttribute("data-lh-parent-key") === (curRow.getAttribute("data-lh-row-key") || "")) {
-            const childKey = child.getAttribute("data-lh-row-key") || "";
-            const childNodeId = child.getAttribute("data-lh-node-id") || "";
-            gs.focusedRowKey = childKey;
-            rows.forEach((r) => r.classList.toggle("is-focused", r === child));
-            if (childNodeId && !childNodeId.startsWith("prop:") && childNodeId !== gs.selectedNodeId) {
-              gs.selectedNodeId = childNodeId;
-              gs._restoreTreeFocus = true;
-              helpers.refresh();
-            }
+            focusRow(child);
           }
         }
         return;
@@ -1981,14 +1966,7 @@
           if (parentKey) {
             const parentRow = rows.find((r) => r.getAttribute("data-lh-row-key") === parentKey);
             if (parentRow) {
-              gs.focusedRowKey = parentKey;
-              rows.forEach((r) => r.classList.toggle("is-focused", r === parentRow));
-              const parentNodeId = parentRow.getAttribute("data-lh-node-id") || "";
-              if (parentNodeId && !parentNodeId.startsWith("prop:") && parentNodeId !== gs.selectedNodeId) {
-                gs.selectedNodeId = parentNodeId;
-                gs._restoreTreeFocus = true;
-                helpers.refresh();
-              }
+              focusRow(parentRow);
             }
           }
         }
@@ -2098,6 +2076,10 @@
     });
   }
 
+  window.addEventListener?.("coursehub:languagechange", () => {
+    document.querySelector(".lh-skeleton-section")?.__lhLanguageUpdate?.();
+  });
+
   function afterRender(ctx, mainEl, gs, helpers) {
     if (!mainEl) return;
     const H = resolveHelpers(helpers);
@@ -2106,6 +2088,11 @@
     const norm = getCourseGraphNorm(courseId);
     const env = { ctx, mainEl, courseId, gs: state, helpers: H, norm };
 
+    const section = mainEl.querySelector(".lh-skeleton-section");
+    if (section) section.__lhLanguageUpdate = () => {
+      section.outerHTML = renderCourseGraphSection(ctx, courseId, norm, state, helpers);
+      afterRender(ctx, mainEl, state, helpers);
+    };
     const wrap = mainEl.querySelector(".lh-course-svg-wrap");
     if (wrap) {
       bindCanvasInteractions(wrap, env);
@@ -2133,6 +2120,10 @@
 
     const treeEl = mainEl.querySelector(".lh-chain-tree");
     if (treeEl) {
+      const rows = [...treeEl.querySelectorAll(".lh-chain-row")];
+      rows.forEach((row, i) => { row.id = `lhChainRow-${i}`; });
+      const active = rows.find(row => row.getAttribute("data-lh-row-key") === state.focusedRowKey);
+      if (active) treeEl.setAttribute("aria-activedescendant", active.id);
       bindChainsTreeInteractions(treeEl, env);
       if (state._restoreTreeFocus) {
         state._restoreTreeFocus = false;
@@ -2301,6 +2292,7 @@
 
     if (action === "graph-clear-search") {
       gs.searchQuery = "";
+      gs._restoreSearchFocus = { start: 0, end: 0 };
       H.refresh();
       return true;
     }
@@ -2310,8 +2302,9 @@
       const pane = target && target.closest ? target.closest(".lh-graph-pane") : null;
       const banner = pane ? pane.querySelector(".lh-graph-junction-banner") : document.querySelector(".lh-graph-junction-banner");
       if (banner && tip) {
+        banner.__lhOpener = target;
         banner.hidden = false;
-        banner.innerHTML = `<span>${H.esc(tip)}</span><button type="button" class="lh-mini-btn" data-lh-action="graph-close-junction-banner" aria-label="关闭联合前提提示">✕</button>`;
+        banner.innerHTML = `<span>${H.esc(tip)}</span><button type="button" class="lh-mini-btn" data-lh-action="graph-close-junction-banner" aria-label="${defaultEsc(graphLabel("关闭联合前提提示", "Close premise details"))}">✕</button>`;
       }
       return true;
     }
@@ -2319,6 +2312,8 @@
     if (action === "graph-close-junction-banner") {
       const banner = target && target.closest ? target.closest(".lh-graph-junction-banner") : document.querySelector(".lh-graph-junction-banner");
       if (banner) {
+        banner.__lhOpener?.focus?.();
+        banner.__lhOpener = null;
         banner.hidden = true;
         banner.innerHTML = "";
       }

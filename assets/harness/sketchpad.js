@@ -237,12 +237,19 @@
       if (active) replay(ctx, active.stroke, false);
       controls();
     }
+    function pixelRatio() {
+      const value = win.devicePixelRatio;
+      return Number.isFinite(value) && value > 0 ? Math.min(2.5, value) : 1;
+    }
     function measure() {
       if (destroyed) return;
       const rect = canvas.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return;
+      if (!(rect.width > 0 && rect.height > 0) || !Number.isFinite(rect.width + rect.height)) return;
+      // A stroke belongs to one world-to-screen transform. A layout change mid-stroke
+      // must not join the old samples to a point in the newly scaled drawing.
+      if ((rect.width !== width || rect.height !== height) && pointers.size) cancelGestures();
       width = rect.width; height = rect.height; fitScale = Math.min(width / worldW, height / worldH);
-      const dpr = Math.min(2.5, win.devicePixelRatio || 1);
+      const dpr = pixelRatio();
       const w = Math.max(1, Math.round(width * dpr)), h = Math.max(1, Math.round(height * dpr));
       if (w !== canvas.width) canvas.width = w;
       if (h !== canvas.height) canvas.height = h;
@@ -371,7 +378,11 @@
       const p = pointers.get(id);
       if (!p) return;
       if (active?.id === id) { if (!cancel) sample(e); finishStroke(cancel); }
-      if (drag?.id === id) { if (!cancel) move(e, id); stopDrag(); }
+      if (drag?.id === id) {
+        if (!cancel) move(e, id);
+        else { Object.assign(camera, drag.origin); redraw(); }
+        stopDrag();
+      }
       pointers.delete(id);
       if (p.kind === "touch") {
         pinch = touchPair();
@@ -379,12 +390,17 @@
       }
     }
     function cancelGestures() {
+      if (drag) { Object.assign(camera, drag.origin); redraw(); }
       finishStroke(true); stopDrag(); pinch = null; touchLatched = false; pointers.clear();
       space = false; root.classList.remove("is-space-pan");
     }
     if (win.PointerEvent) {
       listen(canvas, "pointerdown", e => {
-        if (begin(e, e.pointerId, e.pointerType || "mouse")) { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); }
+        if (begin(e, e.pointerId, e.pointerType || "mouse")) {
+          e.preventDefault();
+          try { canvas.setPointerCapture?.(e.pointerId); }
+          catch (_) { end(e, e.pointerId, true); }
+        }
       });
       listen(canvas, "pointermove", e => move(e, e.pointerId));
       listen(canvas, "pointerup", e => end(e, e.pointerId, false));
@@ -428,7 +444,13 @@
       resize = null;
     }
     if (win.PointerEvent) {
-      listen(grip, "pointerdown", e => { if (beginResize(e, e.pointerId)) { e.preventDefault(); grip.setPointerCapture?.(e.pointerId); } });
+      listen(grip, "pointerdown", e => {
+        if (beginResize(e, e.pointerId)) {
+          e.preventDefault();
+          try { grip.setPointerCapture?.(e.pointerId); }
+          catch (_) { finishResize(true); }
+        }
+      });
       listen(grip, "pointermove", e => moveResize(e, e.pointerId));
       listen(grip, "pointerup", e => { if (resize?.id === e.pointerId) { moveResize(e, e.pointerId); finishResize(false); } });
       for (const type of ["pointercancel", "lostpointercapture"]) listen(grip, type, e => { if (resize?.id === e.pointerId) finishResize(true); });
@@ -564,9 +586,7 @@
       if (key === "escape") {
         if (resize) finishResize(true);
         else if (active || drag || pinch) {
-          if (drag) Object.assign(camera, drag.origin);
           cancelGestures();
-          redraw();
         }
         else if (backdrop) setExpanded(false);
         else return;
@@ -589,7 +609,9 @@
     listen(doc, "focusin", e => {
       if (backdrop && !root.contains(e.target) && !anotherModalIsOpen()) close.focus({ preventScroll: true });
     });
-    listen(win, "blur", () => { cancelGestures(); finishResize(true); });
+    const interrupt = () => { cancelGestures(); finishResize(true); };
+    listen(win, "blur", interrupt);
+    listen(doc, "visibilitychange", () => { if (doc.hidden) interrupt(); });
     listen(win, "resize", measure);
     if (win.ResizeObserver) {
       const observer = new win.ResizeObserver(measure);
@@ -604,12 +626,17 @@
     if (win.matchMedia) {
       let resolution;
       function watchDpr() {
-        resolution?.removeEventListener?.("change", watchDpr);
+        unwatchDpr();
         resolution = win.matchMedia(`(resolution: ${win.devicePixelRatio || 1}dppx)`);
-        resolution.addEventListener?.("change", watchDpr);
+        if (resolution.addEventListener) resolution.addEventListener("change", watchDpr);
+        else resolution.addListener?.(watchDpr);
         measure();
       }
-      watchDpr(); removers.push(() => resolution.removeEventListener?.("change", watchDpr));
+      function unwatchDpr() {
+        if (resolution?.removeEventListener) resolution.removeEventListener("change", watchDpr);
+        else resolution?.removeListener?.(watchDpr);
+      }
+      watchDpr(); removers.push(unwatchDpr);
     }
     function toggle() {
       if (backdrop) setExpanded(false);

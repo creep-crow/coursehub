@@ -135,8 +135,12 @@
   function bayesianUpdate(prior, outcome, options = {}) {
     const { guess, slip } = likelihood(options);
     const pass = outcome === "pass" || outcome === true;
-    const mastered = prior * (pass ? 1 - slip : slip);
-    return mastered / (mastered + (1 - prior) * (pass ? guess : 1 - guess));
+    // Repeated correct answers can round a stored posterior to 1, making
+    // subsequent failures unable to change it. Keep both hypotheses possible.
+    const p = clip(prior, Number.EPSILON, 1 - Number.EPSILON);
+    const mastered = p * (pass ? 1 - slip : slip);
+    const posterior = mastered / (mastered + (1 - p) * (pass ? guess : 1 - guess));
+    return clip(posterior, Number.EPSILON, 1 - Number.EPSILON);
   }
   function entropy(p) { return p <= 0 || p >= 1 ? 0 : -p * Math.log2(p) - (1 - p) * Math.log2(1 - p); }
 
@@ -310,9 +314,10 @@
   }
   function isQ1Hypercorrection(confidence, outcome) { return confidence >= 75 && outcome !== "pass"; }
 
-  function applyPassiveExposure(overlay, id, kind) {
+  function applyPassiveExposure(overlay, id, kind, amount = kind === "worked_example" ? 0.05 : 0.02) {
     const state = editNode(overlay, id);
-    const delta = Math.max(0, Math.min(0.1 - state.passiveCredit, kind === "worked_example" ? 0.05 : 0.02, 1 - state.p));
+    const credit = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+    const delta = Math.max(0, Math.min(0.1 - state.passiveCredit, credit, 1 - state.p));
     state.p += delta;
     state.passiveCredit += delta;
     return state;

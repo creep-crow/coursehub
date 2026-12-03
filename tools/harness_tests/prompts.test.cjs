@@ -479,4 +479,96 @@ H.test("validateToolCall backfills lh_pose_problem solution from modelSolution o
   assert.equal(preferNonEmpty.value.solution, "Fallback steps.");
 });
 
+H.test("validateToolCall strips null/empty optional fields, normalizes rung/transferTier/malRuleIds, defaults root deps, and lists planNodeIds", () => {
+  const { P } = makePrompts();
+
+  // Null / empty optional fields on question tools are stripped instead of rejected
+  const probe = P.validateToolCall("lh_pose_probe", {
+    concept: "Continuity",
+    format: "free",
+    prompt: "State Def 3.17.",
+    questionPhase: null,
+    rung: "",
+    missClass: null,
+    transferTier: null,
+    verifySpec: null,
+    malRuleIds: null,
+    targetConceptId: "   ",
+    nodeId: ""
+  });
+  assert.equal(probe.ok, true);
+  for (const key of ["questionPhase", "rung", "missClass", "transferTier", "verifySpec", "malRuleIds", "targetConceptId", "nodeId"]) {
+    assert.equal(key in probe.value, false, `${key} should be stripped when null/empty`);
+  }
+
+  // Lowercase rung + string transferTier + malRuleIds trimming + non-null verifySpec object preserved
+  const coerced = P.validateToolCall("lh_pose_probe", {
+    concept: "Continuity",
+    format: "predict",
+    prompt: "Predict limit.",
+    rung: "r0",
+    questionPhase: "PREDICT",
+    transferTier: "2",
+    malRuleIds: [" M-MFC-1 ", ""],
+    verifySpec: { kind: "integer" }
+  });
+  assert.equal(coerced.ok, true);
+  assert.equal(coerced.value.rung, "R0");
+  assert.equal(coerced.value.questionPhase, "predict");
+  assert.equal(coerced.value.transferTier, 2);
+  assert.deepEqual(plain(coerced.value.malRuleIds), ["M-MFC-1"]);
+  assert.deepEqual(plain(coerced.value.verifySpec), { kind: "integer" });
+
+  // Genuine invalid values still fail with actionable hints
+  const badRung = P.validateToolCall("lh_pose_probe", { concept: "c", format: "free", prompt: "p", rung: "R9" });
+  assert.equal(badRung.ok, false);
+  assert.match(badRung.error, /Invalid rung.*R0/);
+
+  const badTier = P.validateToolCall("lh_pose_probe", { concept: "c", format: "free", prompt: "p", transferTier: 9 });
+  assert.equal(badTier.ok, false);
+  assert.match(badTier.error, /Invalid transferTier.*1 to 4/);
+
+  // Null isolated stripped on lh_pose_problem
+  const prob = P.validateToolCall("lh_pose_problem", {
+    title: "T",
+    type: "calc",
+    statement: "S",
+    solution: "Sol",
+    isolated: null
+  });
+  assert.equal(prob.ok, true);
+  assert.equal("isolated" in prob.value, false);
+
+  // Root node omitting deps defaults to [] in lh_plan_init
+  const planRes = P.validateToolCall("lh_plan_init", {
+    goalTitle: "Continuity",
+    nodes: [
+      { id: "n1", title: "Accumulation point" },
+      { id: "n2", title: "Epsilon-delta continuity", deps: ["n1"] }
+    ]
+  });
+  assert.equal(planRes.ok, true);
+  assert.deepEqual(plain(planRes.value.nodes[0].deps), []);
+
+  // Invalid nodeId on lh_pose_check lists valid ctx.planNodeIds
+  const badNode = P.validateToolCall("lh_pose_check", {
+    nodeId: "mfc:ch3:c34ffb54",
+    stepClaim: "s",
+    format: "free",
+    prompt: "q"
+  }, { planNodeIds: ["n1", "n2"] });
+  assert.equal(badNode.ok, false);
+  assert.match(badNode.error, /n1, n2/);
+
+  // Shared schema descriptions document rung, questionPhase, transferTier, previousOutcome, and verifySpec
+  for (const name of P.QUESTION_TOOLS) {
+    const props = P.TOOLS[name].function.parameters.properties;
+    assert.match(props.rung.description, /R0.*unaided/i);
+    assert.match(props.questionPhase.description, /PF_CONSOLIDATE/);
+    assert.match(props.transferTier.description, /mcq/i);
+    assert.match(props.verifySpec.description, /omit/i);
+  }
+  assert.match(P.TOOLS.lh_pose_probe.function.parameters.properties.previousOutcome.description, /validation error/i);
+});
+
 H.run();

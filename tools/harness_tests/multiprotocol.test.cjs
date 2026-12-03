@@ -218,4 +218,25 @@ H.test("Gemini and Anthropic history replay falls back to {} on malformed tool a
   const anthropicReq = llm.buildProtocolRequest(options("anthropic-messages", { messages: malformedMessages }));
   assert.deepEqual(plain(anthropicReq.body.messages[1].content[0].input), {});
 });
+H.test("sketch messages retain the drawing and caption in each provider's wire format", () => {
+  const data = "aGVsbG8=";
+  const url = `data:image/png;base64,${data}`;
+  const content = [{ type: "text", text: "My sketch" }, { type: "image_url", image_url: { url } }];
+  const bodyFor = protocol => llm.buildProtocolRequest(options(protocol, { messages: [{ role: "user", content }] })).body;
+  assert.deepEqual(plain(bodyFor("openai-chat").messages[0].content), content);
+  assert.deepEqual(plain(bodyFor("openai-responses").input[0].content), [
+    { type: "input_text", text: "My sketch" }, { type: "input_image", image_url: url }]);
+  assert.deepEqual(plain(bodyFor("anthropic-messages").messages[0].content), [
+    { type: "text", text: "My sketch" }, { type: "image", source: { type: "base64", media_type: "image/png", data } }]);
+  assert.deepEqual(plain(bodyFor("gemini-native").contents[0].parts), [
+    { text: "My sketch" }, { inlineData: { mimeType: "image/png", data } }]);
+});
+
+H.test("Google's OpenAI-compatible endpoint uses chat and models sibling paths", () => {
+  const baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+  assert.equal(llm.detectProtocol(baseUrl), "openai-chat");
+  assert.deepEqual(plain(llm.resolveUrls(baseUrl)), {
+    chatUrl: baseUrl + "/chat/completions", modelsUrl: baseUrl + "/models" });
+});
+
 H.run();

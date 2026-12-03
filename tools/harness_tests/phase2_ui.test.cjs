@@ -175,14 +175,9 @@ async function bootPhase2Window(opts) {
   return { dom, win, doc: win.document };
 }
 
-(async () => {
-  if (!jsdom) {
-    console.log("SKIP phase2_ui.test.cjs: jsdom not installed");
-    return;
-  }
-
-  // Test 1: Practice view (launch, resume, tf, code_fill w/ KP, isolation, hint, conclude, secret & XSS protection)
-  {
+// Test 1: Practice view (launch, resume, tf, code_fill w/ KP, isolation, hint, conclude, secret & XSS protection)
+H.test("Phase 2 UI: harness-practice launch, resume, tf, isolation, hint, conclusion, XSS & secret safety", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootPhase2Window({ useStubAgent: true, withKnowledge: false });
     await win.LearnHarness.store.saveProfile({
       id: "p1",
@@ -193,7 +188,7 @@ async function bootPhase2Window(opts) {
     });
     await win.LearnHarness.store.updateSettings({ activeProfileId: "p1" });
 
-    // Create a teach chat (should NOT appear in practice list) and a practice chat
+  // Create a teach chat (should NOT appear in practice list) and a practice chat
     const teachChat = await win.LearnHarness.store.createChat({
       courseId: "j1ac",
       chapterKey: "ch1",
@@ -250,14 +245,14 @@ async function bootPhase2Window(opts) {
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
 
-    // Practice session list includes practiceChat, excludes teachChat
+  // Practice session list includes practiceChat, excludes teachChat
     const sessionTitles = Array.from(doc.querySelectorAll(".lh-practice-workbench .lh-session-title")).map(
       (el) => el.textContent
     );
     assert.ok(sessionTitles.includes("不剧透综合盲测"), "practice view lists practice chat");
     assert.ok(!sessionTitles.includes("Teach only"), "practice view filters out teach chat");
 
-    // Isolation banner + TF radio options + no secret leak + no script tag
+  // Isolation banner + TF radio options + no secret leak + no script tag
     const html = doc.getElementById("mainContent").innerHTML;
     assert.ok(html.includes("Euclid 引理前置隔离"), "isolation banner rendered");
     assert.ok(!html.includes("ULTRA_SECRET_PRACTICE_SOLUTION"), "pending.solution never leaked");
@@ -265,12 +260,12 @@ async function bootPhase2Window(opts) {
     assert.ok(!doc.querySelector("#mainContent script"), "XSS script sanitized");
     assert.strictEqual(doc.querySelectorAll('.lh-dock input[name="lhDockMcq"]').length, 2, "tf renders 2 radio options");
 
-    // Request hint sends action: "hint"
+  // Request hint sends action: "hint"
     doc.querySelector('[data-lh-action="request-hint"]').click();
     await flush(6);
     assert.strictEqual(win.LearnHarness.agent._lastSubmit.ans.action, "hint", "request-hint sends action=hint");
 
-    // Conclude problem renders outcome, feedback, recallCue, revealed solution
+  // Conclude problem renders outcome, feedback, recallCue, revealed solution
     practiceChat.pending = null;
     practiceChat.messages.push({
       id: "m3",
@@ -302,7 +297,7 @@ async function bootPhase2Window(opts) {
     assert.ok(conclusion.textContent.includes("auc+bvc=c"), "revealed solution inside details");
     assert.ok(!conclusion.querySelector("img, [onerror]"), "XSS attribute sanitized in feedback");
 
-    // Clicking "再练一题" / "+ 新建练习" opens unprompted practice launch panel & calls startPractice
+  // Clicking "再练一题" / "+ 新建练习" opens unprompted practice launch panel & calls startPractice
     doc.querySelector('[data-lh-action="new-practice"]').click();
     await flush(6);
     assert.ok(doc.getElementById("lhPracticeChapter"), "practice launch panel rendered");
@@ -311,11 +306,11 @@ async function bootPhase2Window(opts) {
     await flush(8);
     const allPractice = win.LearnHarness.store.listChats({ courseId: "j1ac" }).filter((c) => c.kind === "practice");
     assert.strictEqual(allPractice.length, 2, "startPractice created a new practice chat");
-    console.log("PASS Phase 2 UI: harness-practice launch, resume, tf, isolation, hint, conclusion, XSS & secret safety");
-  }
+});
 
-  // Test 2: Evidence view (legend, deriveState, filters, timeline, jump back to teach vs practice & deleted chat)
-  {
+// Test 2: Evidence view (legend, deriveState, filters, timeline, jump back to teach vs practice & deleted chat)
+H.test("Phase 2 UI: harness-evidence legend, deriveState, filters, timeline & session jump", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootPhase2Window({ useStubAgent: true, loadJ1acGraph: true });
     const s = win.LearnHarness.store;
     const teachC = await s.createChat({ courseId: "j1ac", chapterKey: "ch1", kind: "teach", goal: "集合推导" });
@@ -361,13 +356,13 @@ async function bootPhase2Window(opts) {
     assert.ok(!/\b(Held|Edge|Bracket|DAG Plan)\b/.test(evPage.textContent), "no banned English internal jargon");
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 3, "timeline lists all 3 evidence items");
 
-    // Filter by state = repair -> only 1 item (j1ac:ch5:02cf69b1), shows "原会话已删除"
+  // Filter by state = repair -> only 1 item (j1ac:ch5:02cf69b1), shows "原会话已删除"
     doc.querySelector('[data-lh-action="filter-ev-state"][data-lh-state="repair"]').click();
     await flush(6);
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 1, "state filter narrows timeline to repair");
     assert.ok(doc.querySelector(".lh-tl-item").textContent.includes("原会话已删除"), "missing source chat handled gracefully");
 
-    // Clear filter & filter by chapter = ch1
+  // Clear filter & filter by chapter = ch1
     doc.querySelector('[data-lh-action="reset-ev-filters"]').click();
     await flush(6);
     const chSel = doc.getElementById("lhEvChapterFilter");
@@ -376,28 +371,28 @@ async function bootPhase2Window(opts) {
     await flush(6);
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 2, "chapter filter narrows timeline to ch1");
 
-    // Jump from practice evidence jumps to harness-practice
+  // Jump from practice evidence jumps to harness-practice
     const jumpBtns = doc.querySelectorAll('[data-lh-action="jump-session"]');
     jumpBtns[0].click(); // newest first (at=2000 -> pracC)
     await flush(8);
     assert.strictEqual(win.APP.state().currentView, "harness-practice", "jump from practice evidence navigates to harness-practice");
     assert.strictEqual(doc.querySelector(".lh-goal-heading").textContent, "数论盲测", "active practice chat switched");
-    console.log("PASS Phase 2 UI: harness-evidence legend, deriveState, filters, timeline & session jump");
-  }
+});
 
-  // Test 3: Graph view (real j1ac/graph.js hyperedges + empty state + keyboard + Proposition Inbox w/ LH.knowledge)
-  {
+// Test 3: Graph view (real j1ac/graph.js hyperedges + empty state + keyboard + Proposition Inbox w/ LH.knowledge)
+H.test("Phase 2 UI: harness-graph (j1ac hyperedges, deriveState, keyboard), empty state & Proposition Inbox", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootPhase2Window({ useStubAgent: true, withKnowledge: false, loadJ1acGraph: false });
     const s = win.LearnHarness.store;
 
-    // 3a: Graceful degradation when data.graph and LH.knowledge are absent
+  // 3a: Graceful degradation when data.graph and LH.knowledge are absent
     win.location.hash = "#/j1ac/harness-graph";
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
     assert.ok(doc.querySelector(".lh-skeleton-section .lh-empty-state"), "empty state rendered when course graph absent");
     assert.ok(doc.querySelector(".lh-inbox-panel .lh-alert.warn"), "graceful notice rendered when LH.knowledge absent");
 
-    // 3b: Load real j1ac/graph.js + mock LH.knowledge + existing same-course & cross-course propositions
+  // 3b: Load real j1ac/graph.js + mock LH.knowledge + existing same-course & cross-course propositions
     win.eval(readText("courses/j1ac/graph.js"));
     await s.addEvidence({
       courseId: "j1ac",
@@ -457,7 +452,7 @@ async function bootPhase2Window(opts) {
       status: "pending"
     });
 
-    // Install fake LH.knowledge
+  // Install fake LH.knowledge
     let knSubs = [];
     let runningSet = new Set();
     let confirmCalls = [];
@@ -506,13 +501,13 @@ async function bootPhase2Window(opts) {
     win.APP.refresh();
     await flush(10);
 
-    // Real j1ac graph rendered with edges and evidence state coloring
+  // Real j1ac graph rendered with edges and evidence state coloring
     assert.ok(doc.querySelectorAll(".lh-course-node").length >= 20, "j1ac course graph nodes rendered");
     assert.ok(doc.querySelectorAll(".lh-course-edge").length >= 10, "j1ac hyperedges rendered as SVG paths");
     const bezoutNode = doc.querySelector('.lh-course-node[data-lh-node-id="j1ac:ch5:02cf69b1"]');
     assert.ok(bezoutNode && bezoutNode.classList.contains("ev-held"), "graph node colored by deriveState (held)");
 
-    // Keyboard activation (Enter) selects node and shows prerequisites & ref
+  // Keyboard activation (Enter) selects node and shows prerequisites & ref
     bezoutNode.focus();
     bezoutNode.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await flush(6);
@@ -522,24 +517,24 @@ async function bootPhase2Window(opts) {
     assert.ok(insp.textContent.includes("PDF p."), "inspector shows verifiable source ref");
     assert.ok(insp.querySelectorAll(".lh-dep-chip").length >= 2, "inspector lists prerequisites/dependents");
 
-    // Accessible node outline toggle
+  // Accessible node outline toggle
     doc.querySelector('[data-lh-action="toggle-graph-outline"]').click();
     await flush(6);
     assert.ok(doc.querySelector(".lh-graph-outline"), "accessible node list toggled open");
 
-    // Separate personal propositions & candidate inbox: matchId dropdown only lists same-course propositions
+  // Separate personal propositions & candidate inbox: matchId dropdown only lists same-course propositions
     const matchOpts = Array.from(
       doc.querySelectorAll('.lh-cand-card[data-lh-cand-id="cand_1"] select[data-lh-cand-field="matchId"] option')
     ).map((o) => o.value);
     assert.ok(matchOpts.includes("prop_j1ac_1"), "same-course match option included");
     assert.ok(!matchOpts.includes("prop_other_course"), "cross-course proposition excluded from matchId options");
 
-    // Extraction error displays friendly error message without crashing
+  // Extraction error displays friendly error message without crashing
     doc.querySelector('[data-lh-action="extract-from-inbox"]').click();
     await flush(8);
     assert.ok(doc.querySelector(".lh-inbox-panel .lh-alert.err").textContent.includes("模型 JSON 解析超时"), "extraction error displayed cleanly");
 
-    // Edit candidate fields and switch matchId to "" (new proposition), then confirm
+  // Edit candidate fields and switch matchId to "" (new proposition), then confirm
     const card = doc.querySelector('.lh-cand-card[data-lh-cand-id="cand_1"]');
     const titleInp = card.querySelector('[data-lh-cand-field="title"]');
     titleInp.value = "Bézout 等式构造性证明";
@@ -554,12 +549,12 @@ async function bootPhase2Window(opts) {
     assert.strictEqual(confirmCalls[0].patch.title, "Bézout 等式构造性证明", "edited title passed to confirmCandidate");
     assert.strictEqual(confirmCalls[0].patch.matchId, null, "edited matchId='' passed as null");
     assert.ok(doc.querySelector('.lh-prop-item[data-lh-prop-id="prop_new_2"]'), "confirmed proposition rendered in Personal Propositions");
-    console.log("PASS Phase 2 UI: harness-graph (j1ac hyperedges, deriveState, keyboard), empty state & Proposition Inbox");
-  }
+});
 
-  // Test 4: Phase 1 Fixes F01, F06, F07, F09, F10, F13
-  {
-    // F09: ensureStore failure does NOT poison retry
+// Test 4: Phase 1 Fixes F01, F06, F07, F09, F10, F13
+H.test("Phase 2 UI: Phase 1 fixes F01, F06, F07, F09, F10, F13", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
+  // F09: ensureStore failure does NOT poison retry
     let failOnce = true;
     const { win, doc } = await bootPhase2Window({
       useStubAgent: true,
@@ -583,10 +578,10 @@ async function bootPhase2Window(opts) {
     await flush(12);
     assert.ok(!doc.querySelector('[data-lh-action="retry-store-init"]'), "F09: store init succeeds on retry");
 
-    // Memory-only storage notice shown in workbench and Data tab
+  // Memory-only storage notice shown in workbench and Data tab
     assert.ok(doc.querySelector(".lh-storage-notice"), "F09: memory-only storage notice rendered");
 
-    // F01 & F07: Settings drafts preserved across test-connection; F07 toggles rememberKey ONLY on same bound URL
+  // F01 & F07: Settings drafts preserved across test-connection; F07 toggles rememberKey ONLY on same bound URL
     doc.getElementById("lhHeaderSettingsBtn").click();
     await flush(6);
     const active = win.LearnHarness.store.getActiveProfile();
@@ -602,7 +597,7 @@ async function bootPhase2Window(opts) {
     win.LearnHarness.ui.openSettings();
     await flush(6);
 
-    // Edit model & uncheck rememberKey WITHOUT typing key, then click test-connection (re-renders modal!)
+  // Edit model & uncheck rememberKey WITHOUT typing key, then click test-connection (re-renders modal!)
     win.fetch = async () => ({
       ok: true,
       status: 200,
@@ -625,14 +620,14 @@ async function bootPhase2Window(opts) {
     assert.strictEqual(doc.getElementById("lhSetModel").value, "gpt-4o-edited", "F01: edited model preserved across test-connection re-render");
     assert.strictEqual(doc.getElementById("lhSetRememberKey").checked, false, "F01: unchecked rememberKey preserved across re-render");
 
-    // Save with same URL + unchecked rememberKey -> F07 toggles isKeyRemembered to false while preserving key
+  // Save with same URL + unchecked rememberKey -> F07 toggles isKeyRemembered to false while preserving key
     doc.querySelector('[data-lh-action="save-settings"]').click();
     await flush(8);
     assert.strictEqual(win.LearnHarness.store.keyStatus(active.id), "ok", "F07: key remains ok on same URL");
     assert.strictEqual(win.LearnHarness.store.getKey(active.id), "sk-keep-me", "F07: key value preserved");
     assert.strictEqual(win.LearnHarness.store.isKeyRemembered(active.id), false, "F07: rememberKey toggled to false");
 
-    // URL changed + toggled rememberKey -> does NOT rebind key automatically!
+  // URL changed + toggled rememberKey -> does NOT rebind key automatically!
     const urlInp = doc.getElementById("lhSetBaseUrl");
     urlInp.value = "https://other.example.com/v1";
     urlInp.dispatchEvent(new win.Event("input", { bubbles: true }));
@@ -644,7 +639,7 @@ async function bootPhase2Window(opts) {
     doc.querySelector('[data-lh-action="close-settings"]').click();
     await flush(6);
 
-    // F06: Delete chat uses agent.deleteChat
+  // F06: Delete chat uses agent.deleteChat
     const cDel = await win.LearnHarness.store.createChat({ courseId: "j1ac", chapterKey: "ch1", kind: "teach", goal: "To delete" });
     win.APP.refresh();
     await flush(8);
@@ -652,7 +647,7 @@ async function bootPhase2Window(opts) {
     await flush(8);
     assert.ok(win.LearnHarness.agent._deleted.includes(cDel.id), "F06: delete-chat calls agent.deleteChat");
 
-    // F10: Per-thread side panel draft isolation
+  // F10: Per-thread side panel draft isolation
     win.LearnHarness.ui.openSidePanel({ threadKey: "t1", courseId: "j1ac", chapterKey: "ch1", title: "T1", visibleText: "V1", quote: "" });
     await flush(6);
     const sInp = doc.getElementById("lhSideInput");
@@ -666,7 +661,7 @@ async function bootPhase2Window(opts) {
     assert.strictEqual(doc.getElementById("lhSideInput").value, "Draft for thread 1", "F10: returning to thread 1 restores its draft");
     win.LearnHarness.ui.closeSidePanel();
 
-    // F13: Selection popover strips closed <details> body (keeps summary) & resolves legal chapterKey (never "harness")
+  // F13: Selection popover strips closed <details> body (keeps summary) & resolves legal chapterKey (never "harness")
     win.location.hash = "#/j1ac/harness";
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(8);
@@ -690,11 +685,10 @@ async function bootPhase2Window(opts) {
     assert.ok(sideCall.visibleText.includes("展开提示"), "F13: summary retained");
     assert.ok(!sideCall.visibleText.includes("HIDDEN_COLLAPSED_PROOF"), "F13: collapsed details content stripped");
     assert.notStrictEqual(sideCall.chapterKey, "harness", "F13: chapterKey is never view name 'harness'");
-    console.log("PASS Phase 2 UI: Phase 1 fixes F01, F06, F07, F09, F10, F13");
-  }
+});
 
-  // Test 5: CSS & Theme / Bilingual / Responsive checks
-  {
+// Test 5: CSS & Theme / Bilingual / Responsive checks
+H.test("Phase 2 UI: CSS responsive, theme-token, and zero-CDN invariants", async () => {
     const css = readText("assets/harness/harness.css");
     assert.ok(!/color:\s*(?:#fff\b|#ffffff\b|white\b)/i.test(css), "no hardcoded white text color in harness.css");
     assert.ok(!/fonts\.googleapis|cdn\.jsdelivr|unpkg\.com/i.test(css), "no external CDN links in harness.css");
@@ -702,11 +696,6 @@ async function bootPhase2Window(opts) {
     assert.ok(css.includes("@media (max-width: 1480px)"), "docked <=1480px rule present");
     assert.ok(css.includes(".lh-timeline::before"), "evidence chronological timeline CSS present");
     assert.ok(css.includes(".lh-course-node"), "graph SVG node CSS present");
-    console.log("PASS Phase 2 UI: CSS responsive, theme-token, and zero-CDN invariants");
-  }
-
-  console.log("phase2_ui.test.cjs: 5/5 passed");
-})().catch((err) => {
-  console.error(err);
-  process.exit(1);
 });
+
+H.run();

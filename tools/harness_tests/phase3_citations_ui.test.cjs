@@ -155,7 +155,7 @@ async function bootPhase3Window(opts) {
 }
 
 H.test("1. Unloaded course returns null index, status='unloaded', never falsely flags unverified", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win } = await bootPhase3Window({ useStubAgent: true });
   const C = win.LearnHarness.citations;
 
@@ -171,7 +171,7 @@ H.test("1. Unloaded course returns null index, status='unloaded', never falsely 
 });
 
 H.test("2. validateRef verifies real j1ac concept, lecture, practice, pastExam & numbered items", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const C = win.LearnHarness.citations;
@@ -214,7 +214,7 @@ H.test("2. validateRef verifies real j1ac concept, lecture, practice, pastExam &
 });
 
 H.test("3. validateRef detects fabricated IDs/numbers as unverified and plain text as plain", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const C = win.LearnHarness.citations;
@@ -229,7 +229,7 @@ H.test("3. validateRef detects fabricated IDs/numbers as unverified and plain te
 });
 
 H.test("4. annotateHtml marks verified tokens with .lh-cite-ok and fabricated ones with .lh-cite-unverified", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -264,7 +264,7 @@ H.test("4. annotateHtml marks verified tokens with .lh-cite-ok and fabricated on
 });
 
 H.test("5. annotateHtml never mutates code, pre, a, button, tag attributes, or KaTeX math spans", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -285,7 +285,7 @@ H.test("5. annotateHtml never mutates code, pre, a, button, tag attributes, or K
 });
 
 H.test("6. Non-numbered course (c-lang) verifies IDs without false numbered-item badges", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("c-lang");
   const C = win.LearnHarness.citations;
@@ -304,7 +304,7 @@ H.test("6. Non-numbered course (c-lang) verifies IDs without false numbered-item
 });
 
 H.test("7. Clicking .lh-cite-ok for practice q-ch5-1 jumps to ch5 practice tab and flashes #card-q-ch5-1", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -344,7 +344,7 @@ H.test("7. Clicking .lh-cite-ok for practice q-ch5-1 jumps to ch5 practice tab a
 });
 
 H.test("8. Clicking .lh-cite-ok for j1ac-ch6-ex2 and j1ac:ch5:02cf69b1 switches tabs and flashes cards", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -391,7 +391,7 @@ H.test("8. Clicking .lh-cite-ok for j1ac-ch6-ex2 and j1ac:ch5:02cf69b1 switches 
 });
 
 H.test("9. Plan graph & conclusion cards & side panel render verified/unverified citations", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -489,7 +489,7 @@ H.test("9. Plan graph & conclusion cards & side panel render verified/unverified
 });
 
 H.test("10. Graph inspector (harness-graph) validates selNode.conceptRef & provides card jump", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const g = win.CourseHub.data("j1ac").graph;
@@ -519,7 +519,7 @@ H.test("10. Graph inspector (harness-graph) validates selNode.conceptRef & provi
 });
 
 H.test("11. ui.js renders lh_verify cards for ok/compile/runtime/timeout and escapes XSS", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   const LH = win.LearnHarness;
 
@@ -636,7 +636,7 @@ H.test("11. ui.js renders lh_verify cards for ok/compile/runtime/timeout and esc
 });
 
 H.test("12. Collapsed .lh-verify-details is stripped when selecting text for side panel", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   const LH = win.LearnHarness;
 
@@ -702,7 +702,7 @@ H.test("12. Collapsed .lh-verify-details is stripped when selecting text for sid
 });
 
 H.test("13. Settings modal in direct mode shows start_harness.bat hint & preserves #lhSetRememberKey", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   const LH = win.LearnHarness;
 
@@ -719,7 +719,7 @@ H.test("13. Settings modal in direct mode shows start_harness.bat hint & preserv
 });
 
 H.test("14. Settings modal in proxy mode renders toolchains, toggles sandbox, forgets key, passes testOnly: true without clearing draft", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
 
   const sandboxCalls = [];
   const forgetCalls = [];
@@ -836,7 +836,7 @@ H.test("15. harness.css Phase 3 styles keep theme-token, zero-CDN & focus-visibl
 });
 
 H.test("16. [P1-1] Exam IDs with spaces, parentheses, and &amp; match longest prefix cleanly; unloaded stays untouched; fake exam flagged", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({
     useStubAgent: true,
     courses: ["courses/j1ac/", "courses/c-lang/", "courses/mfc/"]
@@ -872,7 +872,7 @@ H.test("16. [P1-1] Exam IDs with spaces, parentheses, and &amp; match longest pr
 });
 
 H.test("17. [P1-2 & P2-2 & P2-3] Trailing periods, HTML comments, raw '<', dollar amounts, Thm./Def. abbrevs, and dynamic CourseHub IDs", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase3Window({ useStubAgent: true });
   await win.CourseHub.loadCourse("j1ac");
   const LH = win.LearnHarness;
@@ -931,7 +931,7 @@ H.test("17. [P1-2 & P2-2 & P2-3] Trailing periods, HTML comments, raw '<', dolla
 });
 
 H.test("18. [P1-4 & P2-1 & P2-6] Stopped banner retry-turn, .lh-verify-card selection scope, and disabled forget-key focus fallback", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   let retryCalledWith = null;
   let hasKey = true;
 

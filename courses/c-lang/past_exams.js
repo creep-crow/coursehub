@@ -789,8 +789,8 @@ int main(void) {
           topicZh: "第 9 章 —— fgets() 字符频次统计与递归/静态变量求字符串长度 strlength(char *s)",
           marks: "Lab Sheet 09",
           questionEn: String.raw`**Demo 9-1**: Read a line with <code>fgets(str, sizeof(str), stdin);</code> and count how many times character <code>ch</code> appears by looping <code>for (i = 0; str[i] != '\0'; ++i)</code>.
-**More Practice 1**: Complete the given skeleton to find string length using recursion / <code>static int c = 0;</code>:
-<pre class="code-snippet">#include &lt;stdio.h&gt;
+**More Practice 1 · Student skeleton**: Complete the two marked sections to calculate string length recursively using <code>static int c = 0;</code>.
+<pre class="code-snippet" data-snippet="student-skeleton">#include &lt;stdio.h&gt;
 int strlength(char *s);
 int main() {
     // complete your statements here...
@@ -804,8 +804,22 @@ int strlength(char *s) {
     }
     return c;
 }</pre>`,
-          questionZh: String.raw`**示范 9-1**：使用 <code>fgets(str, sizeof(str), stdin)</code> 读取一行字符串，遍历直到 <code>str[i] != '\0'</code> 统计指定字符出现的次数。
-**课后拓展 (More Practice 1)**：补全实验指导书给出的代码框架，实现自定义字符串求长函数 <code>int strlength(char *s)</code>（含利用 <code>static int c = 0</code> 递归推进版本与纯递归版本）。`,
+          questionZh: String.raw`**示范 9-1**：使用 <code>fgets(str, sizeof(str), stdin)</code> 读取一行字符串。当 <code>str[i] != '\0'</code> 时逐字符检查，统计指定字符出现的次数。
+**课后拓展 1 · 学生待补全代码**：补全下方两处标记，使用 <code>static int c = 0;</code> 和递归求字符串长度。
+<pre class="code-snippet" data-snippet="student-skeleton">#include &lt;stdio.h&gt;
+int strlength(char *s);
+int main() {
+    // 在此补全代码……
+    printf("Length = %d\n", strlength(s));
+    return 0;
+}
+int strlength(char *s) {
+    static int c = 0;
+    while (s[c] != '\0') {
+        // 在此补全代码……
+    }
+    return c;
+}</pre>`,
           solutionEn: String.raw`**Complete C Solution (Both Lab Skeleton Version & Pure Recursive Version)**:
 <pre class="code-snippet">#include &lt;stdio.h&gt;
 

@@ -164,10 +164,7 @@ async function bootHarnessWindow(opts) {
 }
 
 H.test("UI: extension registered, sidebar shows AI group, header button opens modal & saves profile", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -231,10 +228,7 @@ H.test("UI: extension registered, sidebar shows AI group, header button opens mo
 });
 
 H.test("UI: workbench launch panel, fabricated ChatRecord projection, XSS neutralisation & delta streaming", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -333,10 +327,7 @@ H.test("UI: workbench launch panel, fabricated ChatRecord projection, XSS neutra
 });
 
 H.test("UI: dock renders probe-mcq, check-code_fill (KP panel above editor), problem, hides secrets & preserves draft", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -417,10 +408,7 @@ H.test("UI: dock renders probe-mcq, check-code_fill (KP panel above editor), pro
 });
 
 H.test("UI: cardActions on concept cards without visibleText in attributes & selection popover strips closed solution", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -482,10 +470,7 @@ H.test("UI: cardActions on concept cards without visibleText in attributes & sel
 });
 
 H.test("UI sec P0-1: edited Base URL + blank key blocks fetch-models & test-connection with zero requests", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const fakeFetchCalls = [];
   const fakeFetch = async (url, init) => {
@@ -554,10 +539,7 @@ H.test("UI sec P0-1: edited Base URL + blank key blocks fetch-models & test-conn
 });
 
 H.test("UI ux P1-6: dock disables when running, blocks empty/untouched submit, catches handler errors, shows missing-KP warning", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -657,10 +639,7 @@ H.test("UI ux P1-6: dock disables when running, blocks empty/untouched submit, c
 });
 
 H.test("UI ux P1-7: phase rail completed/practice, active chat persistence & fallback, 新建推演 button, no double navigate", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const sharedLocalStorage = H.createStorage();
   const dom = await bootHarnessWindow({ localStorage: sharedLocalStorage });
@@ -766,10 +745,7 @@ H.test("UI ux P1-7: phase rail completed/practice, active chat persistence & fal
 });
 
 H.test("UI ux P0-3: stale running chat calls recoverStaleChats once and renders retry banner without stuck running bar", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -819,10 +795,7 @@ H.test("UI CSS P1-3/P1-4/P2-1/P1-5: dark-mode tokens, docked 1480px stack, modal
 });
 
 H.test("UI ux P1-5 & P2-2: modal/side focus preservation, opener restore, tab roles, aria-labels, preset & keyless & isKeyRemembered", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -908,10 +881,7 @@ H.test("UI ux P1-5 & P2-2: modal/side focus preservation, opener restore, tab ro
 });
 
 H.test("UI sec P2-4/P2-5: cardRegistry LRU cap, dockDrafts prune, fallback esc, cssAttrEscape, MCQ no <p> inside <span>", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;
@@ -999,10 +969,7 @@ H.test("UI sec P2-4/P2-5: cardRegistry LRU cap, dockDrafts prune, fallback esc, 
 });
 
 H.test("UI ux P2-3/P2-1/P2-3.4: code <pre>, streaming role match, dock selection scope, jargon-free labels, lang-en, deterministic MCQ shuffle", async () => {
-  if (!jsdom) {
-    console.log("SKIP ui jsdom tests (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
 
   const dom = await bootHarnessWindow();
   const win = dom.window;

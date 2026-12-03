@@ -499,10 +499,7 @@ H.test("8. createProxyBackend handles HTTP 409 CONFLICT rollback and TOMBSTONE p
 });
 
 H.test("9. BroadcastChannel syncs entities, deletes, auth, and sandbox in proxy mode across tabs", async () => {
-  if (typeof BroadcastChannel === "undefined") {
-    console.log("SKIP BroadcastChannel proxy sync (BroadcastChannel unavailable)");
-    return;
-  }
+  if (typeof BroadcastChannel === "undefined") H.skip("BroadcastChannel unavailable");
   const srv = createFakeProxyServer();
   const ctxA = makeProxyCtx({ fetchImpl: srv.fetchImpl, extra: { BroadcastChannel } });
   const ctxB = makeProxyCtx({ fetchImpl: srv.fetchImpl, extra: { BroadcastChannel } });
@@ -826,10 +823,7 @@ H.test("15. rawEndpoint /chat/completions listModels & empty baseUrl setKey in p
 });
 
 H.test("16. BroadcastChannel settings sync in proxy mode uses /api/store/settings/settings instead of full snapshot", async () => {
-  if (typeof BroadcastChannel === "undefined") {
-    console.log("SKIP BroadcastChannel settings sync (BroadcastChannel unavailable)");
-    return;
-  }
+  if (typeof BroadcastChannel === "undefined") H.skip("BroadcastChannel unavailable");
   const srv = createFakeProxyServer();
   const ctxA = makeProxyCtx({ fetchImpl: srv.fetchImpl, extra: { BroadcastChannel } });
   const ctxB = makeProxyCtx({ fetchImpl: srv.fetchImpl, extra: { BroadcastChannel } });

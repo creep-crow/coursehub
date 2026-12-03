@@ -27,13 +27,13 @@
       const act = actionName || "remove-cite-chip";
       const dis = disabledAttr || "";
       return `
-        <div class="lh-dock-citations" aria-label="已引用片段">
+        <div class="lh-dock-citations" ${runtime.labelAttr("aria-label", "已引用片段", "Cited excerpts")}>
           ${list
             .map(
               (c, idx) => `
             <span class="lh-cite-chip" data-lh-cite-idx="${idx}">
               <span class="lh-cite-chip-text">“${runtime.esc(String((c && c.quote) || "").slice(0, 60))}${c && c.quote && c.quote.length > 60 ? "…" : ""}”</span>
-              <button type="button" class="lh-chip-remove" data-lh-action="${runtime.esc(act)}" data-lh-cite-idx="${idx}" aria-label="移除引用" ${dis}>✕</button>
+              <button type="button" class="lh-chip-remove" data-lh-action="${runtime.esc(act)}" data-lh-cite-idx="${idx}" ${runtime.labelAttr("aria-label", "移除引用", "Remove citation")} ${dis}>✕</button>
             </span>`
             )
             .join("")}
@@ -193,10 +193,12 @@
         if (m.role === "user" || m.display === "answer" || m.display === "kickoff" || m.display === "override") break;
         if (m.role === "tool" && m.display === "verify" && m.verify) return true;
         if (m.role === "assistant") {
-          if (typeof m.content === "string" && m.content.trim()) return true;
+          const tcs = Array.isArray(m.toolCalls) ? m.toolCalls : [];
+          const allToolsRejected =
+            tcs.length > 0 && tcs.every((tc) => Boolean(tc && tc.id && rejectedIds.has(tc.id)));
+          if (!allToolsRejected && typeof m.content === "string" && m.content.trim()) return true;
           if (
-            Array.isArray(m.toolCalls) &&
-            m.toolCalls.some((tc) => tc && cardTools.has(tc.name) && !(tc.id && rejectedIds.has(tc.id)))
+            tcs.some((tc) => tc && cardTools.has(tc.name) && !(tc.id && rejectedIds.has(tc.id)))
           ) {
             return true;
           }
@@ -270,7 +272,7 @@
                 </label>
                 ${runtime.renderMathToolbarHtml("lhDockThinking", { disabled: isRunning, compact: true })}
               </div>
-              <textarea id="lhDockThinking" class="lh-textarea lh-reading-think" rows="2" placeholder="边读边想：随手记录思路或疑问…" ${disabledAttr}>${runtime.esc(draft.thinking)}</textarea>
+              <textarea id="lhDockThinking" class="lh-textarea lh-reading-think" rows="2" ${runtime.labelAttr("placeholder", "边读边想：随手记录思路或疑问…", "Record your reasoning or questions as you read…")} ${disabledAttr}>${runtime.esc(draft.thinking)}</textarea>
               ${runtime.renderMathPreviewSlotHtml("lhDockThinking", draft.thinking)}
             </div>
             ${renderCitationsChipsHtml(draft.citations, "remove-cite-chip", disabledAttr)}
@@ -325,7 +327,7 @@
       if (hasChoiceOptions) {
         const order = runtime.getMcqOrder(payload.options.length, p.toolCallId || "free");
         inputHtml = `
-          <div class="lh-mcq-list" role="radiogroup" aria-label="选择题选项">
+          <div class="lh-mcq-list" role="radiogroup" ${runtime.labelAttr("aria-label", "选择题选项", "Answer choices")}>
             ${order
               .map((origIdx, pos) => {
                 const opt = payload.options[origIdx];
@@ -355,7 +357,7 @@
         inputHtml = `
           <div class="lh-field">
             <label for="lhDockAnswer">${runtime.bi("代码作答区", "Code Editor")}</label>
-            <textarea id="lhDockAnswer" class="lh-textarea lh-code-editor" rows="7" spellcheck="false" placeholder="编写完整代码或关键函数…" ${disabledAttr}>${runtime.esc(draft.answer)}</textarea>
+            <textarea id="lhDockAnswer" class="lh-textarea lh-code-editor" rows="7" spellcheck="false" ${runtime.labelAttr("placeholder", "编写完整代码或关键函数…", "Write the program or required function…")} ${disabledAttr}>${runtime.esc(draft.answer)}</textarea>
           </div>
           ${idkBtnHtml}
         `;
@@ -367,7 +369,7 @@
               <label for="lhDockAnswer">${runtime.bi("你的回答", "Your Answer")}</label>
               ${runtime.renderMathToolbarHtml("lhDockAnswer", { disabled: isRunning })}
             </div>
-            <textarea id="lhDockAnswer" class="lh-textarea" rows="${rows}" placeholder="输入你的回答… (Ctrl+Enter 提交)" ${disabledAttr}>${runtime.esc(draft.answer)}</textarea>
+            <textarea id="lhDockAnswer" class="lh-textarea" rows="${rows}" ${runtime.labelAttr("placeholder", "输入你的回答… (Ctrl+Enter 提交)", "Enter your answer… (Ctrl+Enter to submit)")} ${disabledAttr}>${runtime.esc(draft.answer)}</textarea>
             ${runtime.renderMathPreviewSlotHtml("lhDockAnswer", draft.answer)}
           </div>
           ${idkBtnHtml}
@@ -434,7 +436,7 @@
                 </label>
                 ${runtime.renderMathToolbarHtml("lhDockThinking", { disabled: isRunning, compact: true })}
               </div>
-              <textarea id="lhDockThinking" class="lh-textarea" rows="2" placeholder="可选：写下你为什么这样想…" ${disabledAttr}>${runtime.esc(draft.thinking)}</textarea>
+              <textarea id="lhDockThinking" class="lh-textarea" rows="2" ${runtime.labelAttr("placeholder", "可选：写下你为什么这样想…", "Optional. Explain your reasoning…")} ${disabledAttr}>${runtime.esc(draft.thinking)}</textarea>
               ${runtime.renderMathPreviewSlotHtml("lhDockThinking", draft.thinking)}
               ${renderCitationsChipsHtml(draft.citations, "remove-cite-chip", disabledAttr)}
             </div>

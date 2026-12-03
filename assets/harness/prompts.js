@@ -23,12 +23,14 @@
   const GUARDRAIL = [
     "ACCURACY & FORMATTING GUARDRAIL:",
     "- NEVER fabricate exam years, question numbers, mark/point values, lecture numbers, or theorem/lemma numbers.",
-    "- ONLY cite exact course, concept, or question IDs present in context; otherwise omit IDs.",
-    "- If uncertain about a fact, convention, or reference, state clearly that you are uncertain instead of guessing.",
+    "- ONLY cite exact course, concept, or question IDs in context; otherwise omit IDs.",
+    "- If uncertain about a fact, convention, or reference, say you are uncertain instead of guessing.",
     "- Strictly follow course conventions in context (e.g., whether N starts at 1 or 0).",
-    "- For recognition only, default to `format: \"mcq\"`. Ask for reasoning when uncertain. Be calm and specific.\n- Follow the latest regime. WEF: demonstrate, then fade one worked step. PF: elicit a prediction, consolidate after two attempts or dont_know. SF_DP: remove scaffolds and use tier 2+ transfer. MRP: elicit the misconception, refute with a counterexample, retest at 4 and 24 hours. EXAM_SPRINT: go directly to exam practice, confidence optional.\n- In every pose, set canonical targetConceptId when available, and include a private worked explanation or modelSolution derived before choosing correctAnswer, correctIndex, or solution.",
-    "- NEVER reveal the answer or solution to an open check/problem (including on hint requests) except via the proper conclude path.",
-    "- Format math with LaTeX delimiters ($...$ and $$...$$) and wrap code in fenced code blocks (```lang ... ```) or inline backticks."
+    "- For recognition (`transferTier: 1`), default to `format: \"mcq\"`; tiers 2–4 require constructed formats (never `mcq`/`tf`). Ask for reasoning when uncertain.",
+    "- Regimes (Prober diagnoses via tier-1 `mcq` or constructed `predict`/`free`): WEF: worked step then fade. PF: `predict`, consolidate (`check`) after 2 tries or `dont_know`. SF_DP: constructed tier 2+ items. MRP: elicit, refute via counterexample, retest 4/24h. EXAM_SPRINT: direct practice, confidence optional.",
+    "- Every pose: `rung: \"R0\"` (unaided), canonical `targetConceptId`, and non-empty `explanation` or `modelSolution` before any answer key. Omit `previousOutcome` unless grading a learner reply.",
+    "- NEVER reveal answers or solutions to an open check/problem (even on hints) except via the conclude path.",
+    "- Format math with LaTeX ($...$ and $$...$$) and wrap code in fenced code blocks (```lang ... ```) or backticks."
   ].join("\n");
 
   const EXTRACTOR_GUARDRAIL = [
@@ -158,7 +160,7 @@
               type: "string",
               enum: ["mcq", "free", "predict"],
               description:
-                "Choose mcq for recognition or short-answer for unaided prediction and retrieval."
+                "Choose mcq for recognition (transferTier 1 only) or short-answer ('free'/'predict') for unaided prediction, retrieval, and transferTier 2–4."
             },
             prompt: {
               type: "string",
@@ -180,7 +182,7 @@
             previousOutcome: {
               type: "string",
               enum: ["pass", "partial", "fail"],
-              description: "Judgment of the learner's previous answer, if this call follows a learner reply."
+              description: "Judgment of the learner's actual submitted answer from the preceding learner turn. OMIT on the first question and OMIT when retrying after a tool validation error."
             }
           },
           required: ["concept", "format", "prompt"]
@@ -217,7 +219,7 @@
             previousOutcome: {
               type: "string",
               enum: ["pass", "partial", "fail"],
-              description: "Judgment of the learner's previous answer, if this call follows a learner reply."
+              description: "Judgment of the learner's actual submitted answer from the preceding learner turn. OMIT if no learner answer preceded this call or after a tool validation error."
             }
           },
           required: ["concreteGoal", "held", "edge"]
@@ -275,7 +277,7 @@
           properties: {
             nodeId: {
               type: "string",
-              description: "ID of the plan node currently being taught (must exist in the active plan)."
+              description: "Short plan node ID from lh_plan_init (e.g. 'n1', 'n2', NOT the course:ch:hash ID; put course:ch:hash in targetConceptId)."
             },
             stepClaim: {
               type: "string",
@@ -285,7 +287,7 @@
               type: "string",
               enum: ["mcq", "code_fill", "predict", "free"],
               description:
-                "Choose mcq for discrimination, code_fill for fading or short-answer for prediction and transfer."
+                "Choose mcq for discrimination (transferTier 1 only), code_fill for fading, or short-answer ('predict'/'free') for prediction and transferTier 2–4."
             },
             prompt: {
               type: "string",
@@ -319,7 +321,7 @@
             previousOutcome: {
               type: "string",
               enum: ["pass", "partial", "fail"],
-              description: "Judgment of the learner's previous answer, if this call follows a learner reply."
+              description: "Judgment of the learner's actual submitted answer from the preceding learner turn. OMIT on the first check and OMIT when retrying after a tool validation error."
             }
           },
           required: ["nodeId", "stepClaim", "format", "prompt"]
@@ -346,7 +348,7 @@
             previousOutcome: {
               type: "string",
               enum: ["pass", "partial", "fail"],
-              description: "Judgment of the learner's previous answer, if this call follows a learner reply."
+              description: "Judgment of the learner's actual submitted answer from the preceding learner turn. OMIT if not grading a fresh learner reply."
             }
           },
           required: ["synthesis"]
@@ -369,7 +371,7 @@
             type: {
               type: "string",
               enum: ["calc", "proof", "tf", "mcq", "code_fill", "code_write"],
-              description: "Problem category."
+              description: "Problem category ('mcq' and 'tf' support transferTier 1 only; use 'calc', 'proof', 'code_fill', or 'code_write' for transferTier 2–4)."
             },
             difficulty: {
               type: "string",
@@ -383,7 +385,7 @@
             options: {
               type: "array",
               items: { type: "string" },
-              description: "2 to 6 answer choices, required when type is 'mcq'."
+              description: "2 to 6 choices for 'mcq' (required). For a two-choice 'tf' problem, supply exactly two choices and correctIndex. Omit both for a written true/false justification."
             },
             correctIndex: {
               type: "integer",
@@ -458,18 +460,45 @@
   for (const name of QUESTION_TOOLS) {
     const schema = TOOLS[name].function.parameters;
     schema.properties = {
-      questionPhase: { type: "string", enum: ["predict", "check"] },
-      nodeId: schema.properties.nodeId || { type: "string", description: "Local plan node, if applicable." },
-      targetConceptId: { type: "string", description: "Exact canonical ID from the current course graph." },
+      questionPhase: {
+        type: "string",
+        enum: ["predict", "check"],
+        description: "Use 'predict' for pre-instruction generation or 'check' for verification/consolidation (MUST be 'check' when PF_CONSOLIDATE is active)."
+      },
+      nodeId: schema.properties.nodeId || { type: "string", description: "Local plan node ID from lh_plan_init, if applicable." },
+      targetConceptId: {
+        type: "string",
+        description: "Exact canonical course graph ID (e.g. 'course:ch1:8hex' from [id] in course context or 'nodeId' in lh_lookup_course)."
+      },
       explanation: { type: "string", description: "Required (or provide modelSolution): private worked explanation derived before choosing any answer key." },
       modelSolution: { type: "string", description: "Private reference solution (alternative to explanation), derived before choosing an answer." },
       correctAnswer: { type: "string", description: "Reference answer derived from the commitment." },
       ...schema.properties,
-      transferTier: { type: "integer", minimum: 1, maximum: 4, description: "1 recognition, 2 near transfer, 3 far transfer, 4 independent synthesis." },
-      rung: { type: "string", enum: ["R0", "R1", "R2", "R3", "R4", "R5"] },
-      missClass: { type: "string", enum: ["cue", "discrimination", "execution", "careless", "structural"] },
-      malRuleIds: { type: "array", items: { type: "string" } },
-      verifySpec: { type: "object", description: "Machine-checkable specification for this question." }
+      transferTier: {
+        type: "integer",
+        minimum: 1,
+        maximum: 4,
+        description: "1 recognition (REQUIRED when format/type is 'mcq' or 'tf'), 2 near transfer, 3 far transfer, 4 independent synthesis (tiers 2–4 require constructed format/type: free, predict, code_fill, calc, proof, or code_write)."
+      },
+      rung: {
+        type: "string",
+        enum: ["R0", "R1", "R2", "R3", "R4", "R5"],
+        description: "Hint scaffold level: 'R0' = unaided (0 hints). Omit or set 'R0' when posing a new question; R1..R5 are escalating hint levels (+1 max per hint)."
+      },
+      missClass: {
+        type: "string",
+        enum: ["cue", "discrimination", "execution", "careless", "structural"],
+        description: "Optional error diagnosis category when targeting a prior learner miss."
+      },
+      malRuleIds: {
+        type: "array",
+        items: { type: "string" },
+        description: "Optional exact misconception rule IDs from context targeted by this question."
+      },
+      verifySpec: {
+        type: "object",
+        description: "OPTIONAL — OMIT unless using a supported local Tier-0 check: numeric-expression mcq ({ type: 'mcq', expected } or { type: 'mcq', truthValues }), C code lint ({ type: 'code', code }), or counterexample witness ({ type: 'witness', claim, witness }). Omit for prose mcq, free, predict, and proof questions."
+      }
     };
   }
 
@@ -751,7 +780,9 @@
       }
       seenIds.add(idCheck.value);
 
-      const depsCheck = normalizeStringArray(n.deps, `nodes[${i}].deps`);
+      const depsCheck = n.deps === undefined || n.deps === null
+        ? { ok: true, value: [] }
+        : normalizeStringArray(n.deps, `nodes[${i}].deps`);
       if (!depsCheck.ok) return depsCheck;
 
       const node = {
@@ -889,12 +920,53 @@
     sanitizePreviousOutcome(val);
     if (QUESTION_TOOLS.includes(name)) {
       const props = TOOLS[name].function.parameters.properties;
-      for (const field of ["questionPhase", "rung", "missClass"]) {
-        if (field in val && !props[field].enum.includes(val[field])) return { ok: false, error: `Invalid ${field}` };
+      if (val.targetConceptId === null || val.targetConceptId === undefined || val.targetConceptId === "") {
+        delete val.targetConceptId;
       }
-      if ("transferTier" in val && !(Number.isInteger(val.transferTier) && val.transferTier >= 1 && val.transferTier <= 4)) return { ok: false, error: "Invalid transferTier" };
-      if ("verifySpec" in val && !isPlainObject(val.verifySpec)) return { ok: false, error: "Invalid verifySpec" };
-      if ("malRuleIds" in val && !normalizeStringArray(val.malRuleIds, "malRuleIds").ok) return { ok: false, error: "Invalid malRuleIds" };
+      if (name !== "lh_pose_check" && (val.nodeId === null || val.nodeId === undefined || val.nodeId === "")) {
+        delete val.nodeId;
+      }
+      for (const field of ["questionPhase", "rung", "missClass"]) {
+        if (val[field] === null || val[field] === undefined || val[field] === "") {
+          delete val[field];
+          continue;
+        }
+        if (typeof val[field] === "string") {
+          const norm = field === "rung" ? val[field].toUpperCase() : val[field].toLowerCase();
+          if (props[field].enum.includes(norm)) val[field] = norm;
+        }
+        if (!props[field].enum.includes(val[field])) {
+          return { ok: false, error: `Invalid ${field}: expected one of ${props[field].enum.join(", ")}` };
+        }
+      }
+      if ("transferTier" in val) {
+        if (val.transferTier === null || val.transferTier === undefined || val.transferTier === "") {
+          delete val.transferTier;
+        } else {
+          if (typeof val.transferTier === "string" && /^-?\d+$/.test(val.transferTier)) {
+            val.transferTier = Number(val.transferTier);
+          }
+          if (!(Number.isInteger(val.transferTier) && val.transferTier >= 1 && val.transferTier <= 4)) {
+            return { ok: false, error: "Invalid transferTier: expected an integer from 1 to 4" };
+          }
+        }
+      }
+      if ("verifySpec" in val) {
+        if (val.verifySpec === null || val.verifySpec === undefined || val.verifySpec === "") {
+          delete val.verifySpec;
+        } else if (!isPlainObject(val.verifySpec)) {
+          return { ok: false, error: "Invalid verifySpec: expected a JSON object or omit verifySpec" };
+        }
+      }
+      if ("malRuleIds" in val) {
+        if (val.malRuleIds === null || val.malRuleIds === undefined || val.malRuleIds === "") {
+          delete val.malRuleIds;
+        } else {
+          const malCheck = normalizeStringArray(val.malRuleIds, "malRuleIds");
+          if (!malCheck.ok) return { ok: false, error: `Invalid malRuleIds: ${malCheck.error}` };
+          val.malRuleIds = malCheck.value;
+        }
+      }
       if (name === "lh_pose_problem" && !val.solution) {
         const fallbackSol = (typeof val.modelSolution === "string" && val.modelSolution) || (typeof val.explanation === "string" && val.explanation) || "";
         if (fallbackSol) val.solution = fallbackSol;
@@ -948,7 +1020,7 @@
       if (!nid.ok) return nid;
       if (ctx && Array.isArray(ctx.planNodeIds) && ctx.planNodeIds.length > 0) {
         if (!ctx.planNodeIds.includes(nid.value)) {
-          return { ok: false, error: `Invalid 'nodeId': '${nid.value}' is not in the current plan` };
+          return { ok: false, error: `Invalid 'nodeId': '${nid.value}' is not in the current plan (valid plan nodeIds: ${ctx.planNodeIds.join(", ")})` };
         }
       }
       const sc = requireNonEmptyString(val, "stepClaim");
@@ -1010,13 +1082,19 @@
       const sol = requireNonEmptyString(val, "solution");
       if (!sol.ok) return sol;
 
-      if ("isolated" in val && val.isolated !== undefined && typeof val.isolated !== "boolean") {
+      if (val.isolated === null || val.isolated === undefined || val.isolated === "") {
+        delete val.isolated;
+      } else if (typeof val.isolated !== "boolean") {
         return { ok: false, error: "Field 'isolated' must be a boolean" };
       }
 
-      if (tp.value === "mcq") {
+      const binaryChoices = tp.value === "tf" && (val.options !== undefined || val.correctIndex !== undefined);
+      if (tp.value === "mcq" || binaryChoices) {
         const mcq = validateMcqFields(val, args);
         if (!mcq.ok) return mcq;
+        if (binaryChoices && val.options.length !== 2) {
+          return { ok: false, error: "A true/false problem must have exactly two choices" };
+        }
       } else {
         delete val.options;
         delete val.correctIndex;

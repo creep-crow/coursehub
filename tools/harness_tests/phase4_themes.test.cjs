@@ -309,10 +309,7 @@ H.test("10. themeCssVars outputs all CourseHub core and Harness tokens", () => {
 });
 
 H.test("11. applyToDocument sets CSS vars, data-theme, data-lh-theme, and data-lh-serif in jsdom", () => {
-  if (!jsdom) {
-    console.log("SKIP jsdom test (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
   const { JSDOM } = jsdom;
   const dom = new JSDOM('<!doctype html><html><body><button id="themeToggleBtn"></button></body></html>', {
     url: "https://coursehub.local/",
@@ -353,10 +350,7 @@ H.test("11. applyToDocument sets CSS vars, data-theme, data-lh-theme, and data-l
 });
 
 H.test("12. Initial mode detects data-theme / coursehub_theme / legacy_course_theme when lh:appearance is absent", () => {
-  if (!jsdom) {
-    console.log("SKIP jsdom test (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
   const { JSDOM } = jsdom;
   const dom = new JSDOM('<!doctype html><html data-theme="dark"><body></body></html>', {
     url: "https://coursehub.local/",
@@ -375,10 +369,7 @@ H.test("12. Initial mode detects data-theme / coursehub_theme / legacy_course_th
 });
 
 H.test("13. #themeToggleBtn click & external data-theme mutation switch modes without infinite recursion", async () => {
-  if (!jsdom) {
-    console.log("SKIP jsdom test (jsdom not installed)");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
   const { JSDOM } = jsdom;
   const dom = new JSDOM('<!doctype html><html><body><button id="themeToggleBtn">🌙</button></body></html>', {
     url: "https://coursehub.local/",

@@ -164,24 +164,24 @@
 
     function renderHeaderButtonInner() {
       let dotClass = "warn";
-      let tip = "正在初始化...";
+      let tip = ["正在初始化…", "Initializing the AI connection…"];
       if (runtime.storeInitError) {
         dotClass = "warn";
-        tip = "存储初始化失败：" + runtime.storeInitError;
+        tip = ["存储初始化失败：" + runtime.storeInitError, "Storage could not be initialized. Open settings to retry."];
       } else if (runtime.storeReady && runtime.store()) {
         const r = runtime.store().isReady();
         dotClass = r.ok ? "ready" : "warn";
-        tip = r.ok ? "AI 接口已就绪 (AI Ready)" : r.reason || "请配置 AI 接口";
+        tip = runtime.readinessLabels(r);
       }
       const hasThemes = Boolean(runtime.themes());
-      const sidebarBtn = `<button type="button" class="lh-status-btn lh-hdr-compact" data-lh-action="toggle-focus-sidebar" title="折叠/展开侧栏 (Ctrl+B)" aria-label="折叠或展开侧栏" aria-pressed="${runtime.sidebarCollapsed ? "true" : "false"}">${runtime.svgIcon("sidebar", 14)}</button>`;
+      const sidebarBtn = `<button type="button" class="lh-status-btn lh-hdr-compact" data-lh-action="toggle-focus-sidebar" ${runtime.labelAttr("title", "折叠/展开侧栏 (Ctrl+B)", "Toggle sidebar (Ctrl+B)")} ${runtime.labelAttr("aria-label", "折叠或展开侧栏", "Toggle sidebar")} aria-pressed="${runtime.sidebarCollapsed ? "true" : "false"}">${runtime.svgIcon("sidebar", 14)}</button>`;
       const themeBtn = hasThemes
-        ? `<button type="button" class="lh-status-btn lh-hdr-compact lh-hdr-appearance" data-lh-action="open-appearance" title="主题与排版 (Ctrl+K)" aria-label="主题与排版"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12V2z" fill="currentColor" stroke="none"/></svg></button>`
+        ? `<button type="button" class="lh-status-btn lh-hdr-compact lh-hdr-appearance" data-lh-action="open-appearance" ${runtime.labelAttr("title", "主题与排版 (Ctrl+K)", "Appearance (Ctrl+K)")} ${runtime.labelAttr("aria-label", "主题与排版", "Appearance")}><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12V2z" fill="currentColor" stroke="none"/></svg></button>`
         : "";
-      const helpBtn = `<button type="button" class="lh-status-btn lh-hdr-compact lh-hdr-shortcuts" data-lh-action="open-shortcuts" title="键盘快捷键 (?)" aria-label="键盘快捷键">?</button>`;
+      const helpBtn = `<button type="button" class="lh-status-btn lh-hdr-compact lh-hdr-shortcuts" data-lh-action="open-shortcuts" ${runtime.labelAttr("title", "键盘快捷键 (?)", "Keyboard shortcuts (?)")} ${runtime.labelAttr("aria-label", "键盘快捷键", "Keyboard shortcuts")}>?</button>`;
       return `
         ${sidebarBtn}
-        <button type="button" class="lh-status-btn lh-hdr-settings" id="lhHeaderSettingsBtn" data-lh-action="open-settings" title="${runtime.esc(tip)}" aria-label="AI 设置">
+        <button type="button" class="lh-status-btn lh-hdr-settings" id="lhHeaderSettingsBtn" data-lh-action="open-settings" ${runtime.labelAttr("title", ...tip)} ${runtime.labelAttr("aria-label", "AI 设置", "AI settings")}>
           <span class="lh-dot ${dotClass}" aria-hidden="true"></span>
           <span class="lh-hdr-settings-label">${runtime.bi("AI 设置", "AI Settings")}</span>
         </button>
@@ -221,7 +221,7 @@
 
     function openSettingsModal(opener, opts) {
       const o = opts && typeof opts === "object" ? opts : {};
-      modalOpener = opener || document.activeElement;
+      if (!runtime.modalOpen) modalOpener = opener || document.activeElement;
       runtime.modalOpen = true;
       modalTab = o.tab || "api";
       apiSubtab = o.subtab || "connection";
@@ -235,7 +235,7 @@
         loadNetworkInfoIfNeeded(false);
       }
       const backdrop = ensureModalRoot();
-      const focusTarget = backdrop.querySelector(".lh-modal-tab.active, button, input, select, textarea");
+      const focusTarget = backdrop.querySelector(".lh-modal-tab.active");
       if (focusTarget && typeof focusTarget.focus === "function") {
         focusTarget.focus();
       }
@@ -260,7 +260,9 @@
       if (backdrop) backdrop.classList.remove("open");
       if (modalOpener && typeof modalOpener.focus === "function") {
         try {
-          modalOpener.focus();
+          const target = modalOpener.isConnected ? modalOpener :
+            document.getElementById(modalOpener.id) || document.querySelector(`[data-lh-action="${runtime.cssAttrEscape(modalOpener.getAttribute("data-lh-action") || "open-settings")}"]`);
+          target?.focus();
         } catch (_) {
           /* ignore */
         }
@@ -405,12 +407,12 @@
           <div class="lh-modal-head">
             <div class="lh-modal-head-top">
               <h3 id="lhModalTitle" class="lh-modal-title">${runtime.bi("AI 导师设置", "AI Tutor Settings")}</h3>
-              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-settings" aria-label="关闭设置">✕</button>
+              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-settings" ${runtime.labelAttr("aria-label", "关闭设置", "Close settings")}>✕</button>
             </div>
-            <div class="lh-modal-tabs" role="tablist">
-              <button type="button" id="lhTabApi" class="lh-modal-tab ${modalTab === "api" ? "active" : ""}" role="tab" aria-selected="${modalTab === "api" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="api">${runtime.bi("接口配置", "API")}</button>
-              <button type="button" id="lhTabPrompts" class="lh-modal-tab ${modalTab === "prompts" ? "active" : ""}" role="tab" aria-selected="${modalTab === "prompts" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="prompts">${runtime.bi("系统提示词", "Prompts")}</button>
-              <button type="button" id="lhTabData" class="lh-modal-tab ${modalTab === "data" ? "active" : ""}" role="tab" aria-selected="${modalTab === "data" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="data">${runtime.bi("数据", "Data")}</button>
+            <div class="lh-modal-tabs" role="tablist" aria-labelledby="lhModalTitle">
+              <button type="button" id="lhTabApi" class="lh-modal-tab ${modalTab === "api" ? "active" : ""}" role="tab" tabindex="${modalTab === "api" ? 0 : -1}" aria-selected="${modalTab === "api" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="api">${runtime.bi("接口配置", "API")}</button>
+              <button type="button" id="lhTabPrompts" class="lh-modal-tab ${modalTab === "prompts" ? "active" : ""}" role="tab" tabindex="${modalTab === "prompts" ? 0 : -1}" aria-selected="${modalTab === "prompts" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="prompts">${runtime.bi("系统提示词", "Prompts")}</button>
+              <button type="button" id="lhTabData" class="lh-modal-tab ${modalTab === "data" ? "active" : ""}" role="tab" tabindex="${modalTab === "data" ? 0 : -1}" aria-selected="${modalTab === "data" ? "true" : "false"}" aria-controls="lhModalBody" data-lh-action="modal-tab" data-lh-tab="data">${runtime.bi("数据", "Data")}</button>
             </div>
           </div>
           <div class="lh-modal-body" id="lhModalBody" role="tabpanel" aria-labelledby="${activeTabId}">
@@ -562,7 +564,7 @@
             .join("");
           const title = item.nameZh || item.name || item.nameEn || item.id;
           return `
-            <div class="lh-theme-card ${isActive ? "active" : ""}" role="button" tabindex="0" data-lh-action="select-theme" data-lh-theme-id="${runtime.esc(item.id)}">
+            <div class="lh-theme-card ${isActive ? "active" : ""}" role="button" tabindex="0" aria-pressed="${isActive}" data-lh-action="select-theme" data-lh-theme-id="${runtime.esc(item.id)}">
               <div class="lh-theme-card-head">
                 <span>${runtime.esc(title)}</span>
                 <span class="lh-theme-mode-badge">${item.mode === "dark" ? "Dark" : "Light"}</span>
@@ -623,7 +625,7 @@
             <button type="button" class="lh-btn primary" data-lh-action="export-theme-json">${runtime.bi("导出当前主题 JSON", "Export Theme JSON")}</button>
             <label class="lh-btn" style="cursor:pointer;">
               ${runtime.bi("从文件导入主题 JSON", "Import JSON File")}
-              <input type="file" id="lhImportThemeFile" accept=".json,application/json" style="display:none;" aria-label="导入主题 JSON 文件" />
+              <input type="file" id="lhImportThemeFile" accept=".json,application/json" style="display:none;" ${runtime.labelAttr("aria-label", "导入主题 JSON 文件", "Import a theme JSON file")} />
             </label>
           </div>
           <div class="lh-field">
@@ -711,8 +713,8 @@
         const labels = slotFallbackLabels(active, settings, role, curSlot, curModel, curThinkingEffort);
         const meta = slotRoleMeta[role] || [role, role];
         const slotQuickSelect = fetchedModels.length
-          ? `<select class="lh-select" id="lhSetSlotModelSelect-${role}" data-lh-slot-model-select="${role}" style="margin-top:4px;" aria-label="${runtime.esc(meta[0])}快速选择模型">
-               <option value="">${runtime.esc(`从已拉取的 ${fetchedModels.length} 个模型中选用…`)}</option>
+          ? `<select class="lh-select" id="lhSetSlotModelSelect-${role}" data-lh-slot-model-select="${role}" style="margin-top:4px;" ${runtime.labelAttr("aria-label", meta[0] + "快速选择模型", meta[1] + " model selection")}>
+               ${runtime.localizedOption("", `从已拉取的 ${fetchedModels.length} 个模型中选用…`, `Choose from ${fetchedModels.length} fetched models…`)}
                ${fetchedModels.map((m) => `<option value="${runtime.esc(m)}" ${m === curSlotModel ? "selected" : ""}>${runtime.esc(m)}</option>`).join("")}
              </select>`
           : "";
@@ -720,18 +722,18 @@
           <label for="lhSetSlotModel-${role}" style="font-weight:600;">${runtime.bi(meta[0], meta[1])}</label>
           <input id="lhSetSlotModel-${role}" class="lh-input" type="text" list="lhModelList" value="${runtime.esc(curSlotModel)}" placeholder="${runtime.esc(labels.modelPlaceholder)}" />
           ${slotQuickSelect}
-          <select class="lh-select" id="lhSetSlotEffort-${role}" style="margin-top:4px;" aria-label="${runtime.esc(meta[0])}思考强度">
+          <select class="lh-select" id="lhSetSlotEffort-${role}" style="margin-top:4px;" ${runtime.labelAttr("aria-label", meta[0] + "思考强度", meta[1] + " reasoning effort")}>
             <option value="" ${curSlotEffort === "" ? "selected" : ""}>${runtime.esc(labels.effortLabel)}</option>
-            <option value="default" ${curSlotEffort === "default" ? "selected" : ""}>思考强度：模型默认</option>
-            <option value="none" ${curSlotEffort === "none" ? "selected" : ""}>思考强度：关闭 (none)</option>
-            <option value="minimal" ${curSlotEffort === "minimal" ? "selected" : ""}>思考强度：极简 (minimal)</option>
-            <option value="low" ${curSlotEffort === "low" ? "selected" : ""}>思考强度：低 (low)</option>
-            <option value="medium" ${curSlotEffort === "medium" ? "selected" : ""}>思考强度：中 (medium)</option>
-            <option value="high" ${curSlotEffort === "high" ? "selected" : ""}>思考强度：高 (high)</option>
-            <option value="xhigh" ${curSlotEffort === "xhigh" ? "selected" : ""}>思考强度：超高 (xhigh)</option>
+            <option value="default" ${curSlotEffort === "default" ? "selected" : ""} data-lh-option-zh="思考强度：模型默认" data-lh-option-en="Reasoning: Model default">${runtime.labelText("思考强度：模型默认", "Reasoning: Model default")}</option>
+            ${runtime.localizedOption("none", "思考强度：关闭 (none)", "Reasoning: Off", curSlotEffort === "none")}
+            ${runtime.localizedOption("minimal", "思考强度：极简 (minimal)", "Reasoning: Minimal", curSlotEffort === "minimal")}
+            ${runtime.localizedOption("low", "思考强度：低 (low)", "Reasoning: Low", curSlotEffort === "low")}
+            ${runtime.localizedOption("medium", "思考强度：中 (medium)", "Reasoning: Medium", curSlotEffort === "medium")}
+            ${runtime.localizedOption("high", "思考强度：高 (high)", "Reasoning: High", curSlotEffort === "high")}
+            ${runtime.localizedOption("xhigh", "思考强度：超高 (xhigh)", "Reasoning: Extra high", curSlotEffort === "xhigh")}
           </select>
-          <select class="lh-select" id="lhSetSlot-${role}" style="margin-top:4px;" aria-label="${runtime.esc(meta[0])}来源配置">
-            <option value="">${runtime.bi("配置：自动选择", "Profile: Automatic")}</option>
+          <select class="lh-select" id="lhSetSlot-${role}" style="margin-top:4px;" ${runtime.labelAttr("aria-label", meta[0] + "来源配置", meta[1] + " source profile")}>
+            ${runtime.localizedOption("", "配置：自动选择", "Profile: Automatic")}
             ${profiles.map(p => `<option value="${runtime.esc(p.id)}" ${selectedProf === p.id ? "selected" : ""}>${runtime.esc(`配置：${p.name || p.model || p.id}`)}</option>`).join("")}
           </select>
         </div>`;
@@ -744,7 +746,7 @@
 
       const modelDatalist = fetchedModels.map((m) => `<option value="${runtime.esc(m)}"></option>`).join("");
       const modelPickerHtml = fetchedModels.length
-        ? `<select id="lhSetModelSelect" class="lh-select" style="margin-top:6px;" aria-label="从已拉取的模型中选择">
+        ? `<select id="lhSetModelSelect" class="lh-select" style="margin-top:6px;" ${runtime.labelAttr("aria-label", "从已拉取的模型中选择", "Select a fetched model")}>
              <option value="">${runtime.esc(`已拉取 ${fetchedModels.length} 个模型 — 点此直接选用`)}</option>
              ${fetchedModels.map((m) => `<option value="${runtime.esc(m)}" ${m === curModel ? "selected" : ""}>${runtime.esc(m)}</option>`).join("")}
            </select>`
@@ -762,7 +764,7 @@
       const lanUrlsList = netInfo && Array.isArray(netInfo.lanUrls) ? netInfo.lanUrls : [];
       const lanAccessHtml =
         proxyMode && lanUrlsList.length > 0
-          ? `<div class="lh-lan-info-box" aria-label="局域网访问地址">
+          ? `<div class="lh-lan-info-box" ${runtime.labelAttr("aria-label", "局域网访问地址", "Local network addresses")}>
                <span class="lh-hint-text lh-lan-info-label">${runtime.bi("局域网访问地址（同 Wi-Fi 手机/平板可直接打开）：", "LAN Access URL (open directly on phones/tablets on the same Wi-Fi):")}</span>
                <div class="lh-lan-url-list">
                  ${lanUrlsList
@@ -946,7 +948,7 @@
         return `
           <div class="lh-prompt-card" data-lh-role="${runtime.esc(role)}">
             <div class="lh-prompt-head">
-              <div class="lh-prompt-title">
+              <div class="lh-prompt-title" id="lhPromptTitle_${runtime.esc(role)}">
                 <strong class="zh-inline">${runtime.esc(def.titleZh || role)}</strong>
                 <span class="en-block-secondary lh-bi-sep">${runtime.esc(def.titleEn || "")}</span>
                 ${overridden ? `<span class="lh-conf-pill" style="margin-left:6px;">${runtime.bi("已自定义", "Customized")}</span>` : ""}
@@ -956,8 +958,8 @@
                 <button type="button" class="lh-btn primary" data-lh-action="save-prompt" data-lh-role="${runtime.esc(role)}">${runtime.bi("保存", "Save")}</button>
               </div>
             </div>
-            <p class="lh-hint-text" style="margin-bottom:8px;">${runtime.esc(def.descZh || "")}</p>
-            <textarea class="lh-textarea lh-code-editor" id="lhPrompt_${runtime.esc(role)}" rows="5">${runtime.esc(val)}</textarea>
+            <p class="lh-hint-text" style="margin-bottom:8px;">${runtime.bi(def.descZh || "", def.descEn || "")}</p>
+            <textarea class="lh-textarea lh-code-editor" id="lhPrompt_${runtime.esc(role)}" aria-labelledby="lhPromptTitle_${runtime.esc(role)}" rows="5">${runtime.esc(val)}</textarea>
           </div>
         `;
       }).join("");
@@ -981,7 +983,7 @@
           <p class="lh-hint-text" style="margin-bottom:10px;">
             ${runtime.bi("选择先前导出的 JSON 文件进行合并导入（同 ID 记录以更新时间较新者为准；导入不会覆盖或写入密钥）。", "Choose a previously exported JSON file to merge (newer updatedAt wins; keys are never imported).")}
           </p>
-          <input type="file" id="lhImportFile" accept=".json,application/json" aria-label="选择要导入的 JSON 备份文件" />
+          <input type="file" id="lhImportFile" accept=".json,application/json" ${runtime.labelAttr("aria-label", "选择要导入的 JSON 备份文件", "Select a JSON backup to import")} />
         </div>
       `;
     }
@@ -1064,7 +1066,7 @@
           <div class="lh-modal-head">
             <div class="lh-modal-head-top">
               <h3 id="lhShortcutsTitle" class="lh-modal-title">${runtime.bi("键盘快捷键速查", "Keyboard Shortcuts")}</h3>
-              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-shortcuts" aria-label="关闭快捷键面板">✕</button>
+              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-shortcuts" ${runtime.labelAttr("aria-label", "关闭快捷键面板", "Close keyboard shortcuts")}>✕</button>
             </div>
           </div>
           <div class="lh-modal-body">${renderShortcutsTableHtml()}</div>
@@ -1117,7 +1119,7 @@
           <div class="lh-modal-head">
             <div class="lh-modal-head-top">
               <h3 id="lhMapZoomTitle" class="lh-modal-title">${runtime.esc(chat.plan.goalTitle || "最小依赖图")}</h3>
-              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-map-zoom" aria-label="关闭放大依赖图">✕</button>
+              <button type="button" class="lh-btn lh-modal-close-btn" data-lh-action="close-map-zoom" ${runtime.labelAttr("aria-label", "关闭放大依赖图", "Close enlarged dependency map")}>✕</button>
             </div>
           </div>
           <div class="lh-modal-body">

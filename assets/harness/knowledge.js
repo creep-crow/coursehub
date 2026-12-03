@@ -128,7 +128,9 @@
       do {
         size = closure.size;
         for (const e of ordered) {
-          if (!e.partial && e.conclusion !== edge.conclusion && e.premises.every(p => closure.has(p))) closure.add(e.conclusion);
+          if (!e.partial && (!e.scope || e.scope === edge.scope) && e.conclusion !== edge.conclusion && e.premises.every(p => closure.has(p))) {
+            closure.add(e.conclusion);
+          }
         }
       } while (closure.size !== size);
       return closure;
@@ -987,7 +989,8 @@
       courseId: initialChat.courseId,
       chatId
     });
-    if (!o.force && existingForChat.length > 0 && initialChat.lastExtractedSig === sig) {
+    const emptySig = JSON.stringify({ emptyExtraction: sig });
+    if (!o.force && (initialChat.lastExtractedSig === emptySig || (existingForChat.length > 0 && initialChat.lastExtractedSig === sig))) {
       const activeExisting = existingForChat.filter((c) => c && c.status !== "discarded");
       return clone(activeExisting);
     }
@@ -1167,7 +1170,7 @@
           completion: ((targetChat.extractionUsage && targetChat.extractionUsage.completion) || 0) + batchUsageCompletion,
           calls: ((targetChat.extractionUsage && targetChat.extractionUsage.calls) || 0) + batchUsageCalls
         };
-        targetChat.lastExtractedSig = sig;
+        targetChat.lastExtractedSig = parsedCandidates.length === 0 ? emptySig : sig;
 
         try {
           await store.saveChat(targetChat);
@@ -1227,12 +1230,13 @@
       emit({ type: "updated", chatId });
       return clone(toSave);
     } catch (err) {
+      const failure = controller.signal.aborted ? new llm.LlmError("aborted", "提取已取消") : err;
       const errObj = {
-        kind: (err && err.kind) || "extraction_error",
-        message: (err && err.message) || String(err)
+        kind: failure?.kind || "extraction_error",
+        message: failure?.message || String(failure)
       };
       emit({ type: "error", chatId, error: errObj });
-      throw err;
+      throw failure;
     } finally {
       unsubDeleteWatch();
       const cur = activeExtractions.get(chatId);

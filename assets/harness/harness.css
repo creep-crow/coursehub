@@ -121,6 +121,12 @@ summary:focus-visible,
   justify-content: center;
 }
 
+body.lang-en #lhHeaderSlot .lh-status-btn .en-block-secondary {
+  display: inline;
+  color: inherit;
+  opacity: 1;
+}
+
 .lh-status-btn:hover {
   border-color: var(--brand-primary);
   background: var(--bg-secondary);
@@ -780,6 +786,19 @@ body.lang-en .lh-phase-meta span.en-block-secondary {
   line-height: 1.55;
   max-height: 220px;
   overflow-y: auto;
+}
+
+.lh-think-details.lh-superseded-trace {
+  border: 1px dashed var(--border-color);
+  background: color-mix(in srgb, var(--bg-tertiary) 72%, transparent);
+  font-size: 12px;
+}
+
+.lh-turn-prose.is-orphaned-prose {
+  opacity: 0.62;
+  padding-left: 10px;
+  border-left: 2px dashed var(--border-strong);
+  color: var(--text-muted);
 }
 
 /* Settled empty/internal/rejected assistant step status note */
@@ -2084,7 +2103,7 @@ body.lh-mobile-scroll-lock {
 .lh-btn.primary .en-block-secondary,
 .lh-dock-actions .lh-btn.primary .lh-bi-sep {
   color: inherit;
-  opacity: 0.8;
+  opacity: 1;
 }
 
 /* Think-out-loud box should span the dock width like the answer field. */
@@ -5272,7 +5291,6 @@ pre:focus-within .lh-code-copy-btn,
   margin-bottom: 1rem;
   font-family: var(--lh-font-title);
   font-size: clamp(1.75rem, 3.2vw, 2.75rem);
-  letter-spacing: -0.025em;
   line-height: 1.15;
 }
 
@@ -5379,7 +5397,9 @@ pre:focus-within .lh-code-copy-btn,
   background: var(--bg-trap);
 }
 
-.lh-check-collapse { display: grid; justify-items: start; gap: 0.5rem; }
+.lh-check-collapse { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.5rem; }
+.lh-check-collapse > * { min-width: 0; max-width: 100%; }
+.lh-check-collapse .lh-math-toolbar { min-width: 0; max-width: 100%; }
 .lh-dock.lh-check-collapse { border-color: var(--lh-dock-border); }
 .lh-check-collapse [data-lh-check-reveal]:hover {
   color: var(--text-primary);
@@ -5671,6 +5691,10 @@ body.lang-zh .lh-calibration-lines .en-block-secondary { display: none; }
 .lh-confidence-rail input:checked + span { color: var(--brand-primary); font-weight: 700; }
 
 @media (max-width: 767px) {
+  .lh-chain-row, .lh-chain-meta { flex-wrap: wrap; }
+  .lh-chain-title, .lh-chain-meta { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .lh-chain-meta { flex-shrink: 1; }
+  .lh-modal-body :is(input, select, textarea), .lh-ep-field input { max-width: 100%; box-sizing: border-box; }
   .lh-ep-grid { grid-template-columns: minmax(0, 1fr); }
   .lh-ep-main, .lh-ep-aside { grid-column: 1; }
 }

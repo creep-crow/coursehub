@@ -105,8 +105,48 @@
   };
 
   function bi(zh, en) {
-    if (!en) return `<span class="zh-inline">${esc(zh)}</span>`;
-    return `<span class="zh-inline">${esc(zh)}</span><span class="en-block-secondary lh-bi-sep">${esc(en)}</span>`;
+    if (!en || !zh || en === zh) return esc(zh || en);
+    return `<span class="zh-inline">${esc(zh)}</span><span class="en-block-secondary lh-bi-sep" lang="en">${esc(en)}</span>`;
+  }
+
+  function labelText(zh, en) {
+    const classes = window.document?.body?.classList;
+    if (!en || zh === en) return zh;
+    if (!zh || classes?.contains("lang-en")) return en;
+    return classes?.contains("lang-zh") ? zh : `${zh} / ${en}`;
+  }
+
+  function labelAttr(attr, zh, en) {
+    return `${attr}="${esc(labelText(zh, en))}" data-lh-${attr}-zh="${esc(zh)}" data-lh-${attr}-en="${esc(en)}"`;
+  }
+
+  function localizedOption(value, zh, en, selected = false) {
+    return `<option value="${esc(value)}" ${selected ? "selected" : ""} data-lh-option-zh="${esc(zh)}" data-lh-option-en="${esc(en)}">${esc(labelText(zh, en))}</option>`;
+  }
+
+  function syncLanguageLabels() {
+    for (const option of document.querySelectorAll("option[data-lh-option-zh]")) {
+      option.textContent = labelText(option.dataset.lhOptionZh, option.dataset.lhOptionEn);
+    }
+    for (const attr of ["aria-label", "title", "placeholder"]) {
+      const prefix = `data-lh-${attr}`;
+      for (const el of document.querySelectorAll(`[${prefix}-zh]`)) {
+        el.setAttribute(attr, labelText(el.getAttribute(`${prefix}-zh`), el.getAttribute(`${prefix}-en`)));
+      }
+    }
+  }
+
+  const setupGuidance = {
+    profile: "Choose or create an API profile.",
+    baseUrl: "Enter the API base URL.",
+    model: "Enter a model name.",
+    origin: "The API address changed. Confirm or re-enter the API key.",
+    key: "Enter an API key."
+  };
+
+  function readinessLabels(result) {
+    if (result.ok) return ["AI 接口已就绪", "AI connection ready"];
+    return [result.reason || "请配置 AI 接口", setupGuidance[result.reasonCode] || "Open AI settings to finish configuring the connection."];
   }
 
   function confBandParts(val) {
@@ -393,12 +433,9 @@
     const opener = runtime.wbMobileRailOpener;
     runtime.wbMobileRailOpener = null;
     refreshIfHarnessView();
-    if (restoreFocus && opener && document.contains(opener) && typeof opener.focus === "function") {
-      try {
-        opener.focus();
-      } catch (_) {
-        /* ignore */
-      }
+    if (restoreFocus) {
+      const target = opener?.isConnected ? opener : document.querySelector(".lh-wb-rail-toggle-btn");
+      target?.focus();
     }
   }
 
@@ -409,12 +446,9 @@
     const opener = runtime.practiceMobileRailOpener;
     runtime.practiceMobileRailOpener = null;
     refreshIfHarnessView();
-    if (restoreFocus && opener && document.contains(opener) && typeof opener.focus === "function") {
-      try {
-        opener.focus();
-      } catch (_) {
-        /* ignore */
-      }
+    if (restoreFocus) {
+      const target = opener?.isConnected ? opener : document.querySelector(".lh-practice-rail-toggle-btn");
+      target?.focus();
     }
   }
 
@@ -426,9 +460,9 @@
 
   function renderWbRailToggleBtnHtml() {
     if (isMobileWorkbenchViewport()) {
-      return `<button type="button" class="lh-mini-btn lh-wb-rail-toggle-btn" data-lh-action="toggle-wb-rail" title="打开/收起会话与导图抽屉" aria-expanded="${runtime.wbMobileRailOpen ? "true" : "false"}">${svgIcon("panelRight", 14)} ${runtime.wbMobileRailOpen ? bi("收起侧栏", "Hide Panel") : bi("会话与导图", "Sessions & Map")}</button>`;
+      return `<button type="button" class="lh-mini-btn lh-wb-rail-toggle-btn" data-lh-action="toggle-wb-rail" ${labelAttr("title", "打开/收起会话与导图抽屉", "Toggle sessions and map")} aria-expanded="${runtime.wbMobileRailOpen ? "true" : "false"}">${svgIcon("panelRight", 14)} ${runtime.wbMobileRailOpen ? bi("收起侧栏", "Hide Panel") : bi("会话与导图", "Sessions & Map")}</button>`;
     }
-    return `<button type="button" class="lh-mini-btn lh-wb-rail-toggle-btn" data-lh-action="toggle-wb-rail" title="收起/展开推演侧栏" aria-expanded="${runtime.wbRailCollapsed ? "false" : "true"}">${svgIcon("panelRight", 14)} ${runtime.wbRailCollapsed ? bi("展开侧栏", "Show Panel") : bi("收起侧栏", "Hide Panel")}</button>`;
+    return `<button type="button" class="lh-mini-btn lh-wb-rail-toggle-btn" data-lh-action="toggle-wb-rail" ${labelAttr("title", "收起/展开推演侧栏", "Toggle workbench panel")} aria-expanded="${runtime.wbRailCollapsed ? "false" : "true"}">${svgIcon("panelRight", 14)} ${runtime.wbRailCollapsed ? bi("展开侧栏", "Show Panel") : bi("收起侧栏", "Hide Panel")}</button>`;
   }
 
   function loadSidebarCollapsed() {
@@ -632,6 +666,7 @@
           set = new Set();
           streamingMsgIdsByChat.set(ev.chatId, set);
         }
+        set.clear();
         set.add(ev.messageId);
       }
       const st = window.APP && window.APP.state ? window.APP.state() : {};
@@ -831,6 +866,7 @@
 
 
   function bindDocumentListeners() {
+    window.addEventListener?.("coursehub:languagechange", syncLanguageLabels);
     document.addEventListener("click", (e) => {
       const backdrop = document.getElementById("lhModalBackdrop");
       if (runtime.modalOpen && e.target === backdrop) {
@@ -1008,12 +1044,12 @@
       const mod = e.ctrlKey || e.metaKey;
 
       if (e.key === "Escape") {
-        if (runtime.mapZoomOpen) {
-          runtime.closeMapZoomModal();
-          return;
-        }
         if (runtime.shortcutsOpen) {
           runtime.closeShortcutsModal();
+          return;
+        }
+        if (runtime.mapZoomOpen) {
+          runtime.closeMapZoomModal();
           return;
         }
         if (runtime.modalOpen) {
@@ -1047,6 +1083,18 @@
         }
       }
 
+      if (e.defaultPrevented || e.isComposing) return;
+      if (runtime.modalOpen && e.target?.matches?.('.lh-modal-tab[role="tab"]') &&
+          ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+        const tabs = Array.from(e.target.parentElement.querySelectorAll('[role="tab"]'));
+        const index = tabs.indexOf(e.target);
+        const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+          (index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        e.preventDefault();
+        tabs[next].focus();
+        tabs[next].click();
+        return;
+      }
       if (runtime.handleMathKey(e, mod)) return;
       // Global Mod+B (Focus Sidebar), Mod+K (Appearance), Mod+, (Settings), Mod+F (In-session Find / Graph Search)
       if (mod && !e.altKey && (e.key === "b" || e.key === "B")) {
@@ -1103,7 +1151,9 @@
         (e.key === "Enter" || e.key === " ") &&
         e.target &&
         e.target.getAttribute &&
-        (e.target.getAttribute("data-lh-action") === "select-graph-node" ||
+        e.target.getAttribute("role") === "button" &&
+        (e.target.getAttribute("data-lh-action") === "graph-inspect-junction" ||
+          e.target.getAttribute("data-lh-action") === "select-graph-node" ||
           e.target.getAttribute("data-lh-action") === "select-theme")
       ) {
         e.preventDefault();
@@ -1114,25 +1164,30 @@
         return;
       }
 
-      // Focus trap inside any open modal backdrop
-      if ((runtime.modalOpen || runtime.shortcutsOpen || runtime.mapZoomOpen) && e.key === "Tab") {
-        const activeBackdropId = runtime.shortcutsOpen
-          ? "lhShortcutsBackdrop"
-          : runtime.mapZoomOpen
-          ? "lhMapZoomBackdrop"
-          : "lhModalBackdrop";
-        const backdrop = document.getElementById(activeBackdropId);
+      // Include the mobile workbench drawers in the same keyboard boundary as dialogs.
+      if (e.key === "Tab") {
+        const id = runtime.shortcutsOpen ? "lhShortcutsBackdrop" : runtime.mapZoomOpen ? "lhMapZoomBackdrop" :
+          runtime.modalOpen ? "lhModalBackdrop" : null;
+        const backdrop = id ? document.getElementById(id) :
+          document.querySelector('.lh-workbench [role="dialog"][aria-modal="true"]');
         if (backdrop) {
           const focusables = Array.from(
-            backdrop.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
-          );
+            backdrop.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')
+          ).filter(el => {
+            if (el.tabIndex < 0 || el.matches(':disabled, input[type="hidden"]') || el.closest('[hidden], [inert]')) return false;
+            for (let parent = el; parent !== backdrop; parent = parent.parentElement) {
+              if (window.getComputedStyle(parent).display === "none") return false;
+              if (parent.matches("details:not([open])") && !parent.querySelector("summary")?.contains(el)) return false;
+            }
+            return true;
+          });
           if (focusables.length) {
             const first = focusables[0];
             const last = focusables[focusables.length - 1];
-            if (e.shiftKey && document.activeElement === first) {
+            if (e.shiftKey && (document.activeElement === first || !backdrop.contains(document.activeElement))) {
               e.preventDefault();
               last.focus();
-            } else if (!e.shiftKey && document.activeElement === last) {
+            } else if (!e.shiftKey && (document.activeElement === last || !backdrop.contains(document.activeElement))) {
               e.preventDefault();
               first.focus();
             }
@@ -1225,7 +1280,7 @@
   }
 
   Object.assign(runtime, {
-    MATH_PAD_PREFS_KEY, esc, bi, svgIcon, md, cssAttrEscape, math, networkInfoState, store,
+    MATH_PAD_PREFS_KEY, esc, bi, labelAttr, labelText, localizedOption, readinessLabels, svgIcon, md, cssAttrEscape, math, networkInfoState, store,
     themes, ensureStoreIfNeeded, syncMobileScrollLock, ensureStore, renderStoreInitBanner,
     prompts, isMemoryOnlyStorage, normalizeUrl, retryStoreInit, refreshIfHarnessView, llm,
     applyWbRailCollapsed, dockDrafts, dockCollapsedByChat, mdInline, getMcqOrder, confBandHtml,

@@ -98,7 +98,7 @@ async function bootFullStackWindow(opts) {
 }
 
 H.test("P0-1 & P2-3: Attached lh_verify cards render when LH.view is loaded, and Zoom Map button is not nested inside <summary>", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootFullStackWindow();
   const LH = win.LearnHarness;
 
@@ -166,7 +166,7 @@ H.test("P0-1 & P2-3: Attached lh_verify cards render when LH.view is loaded, and
 });
 
 H.test("P0-2: Chains Explorer chains-practice-checked routes to activePracticeChatByCourse without polluting Teach workbench", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootFullStackWindow({
     fetch: async () =>
       H.sseResponse(
@@ -222,7 +222,7 @@ H.test("P0-2: Chains Explorer chains-practice-checked routes to activePracticeCh
 });
 
 H.test("P1-1: Follow-up citation chips pass structured citations to sendMessage and expand for model without literal [[cite:...]]", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const capturedBodies = [];
   const { win, doc } = await bootFullStackWindow({
     fetch: async (url, init) => {
@@ -274,7 +274,7 @@ H.test("P1-1: Follow-up citation chips pass structured citations to sendMessage 
 });
 
 H.test("P1-2 & P1-5 & P2-5: Docked side panel clears floating inline styles; 8-digit hex rejected gracefully; __proto__ stripped in trimAllStrings", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootFullStackWindow();
   const LH = win.LearnHarness;
 

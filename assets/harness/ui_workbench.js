@@ -12,6 +12,17 @@
 
       let proseEl = stream.querySelector(`.lh-turn-prose[data-lh-msg-id="${runtime.cssAttrEscape(ev.messageId)}"]`);
       if (!proseEl) {
+        const shellEntry = stream.querySelector(".lh-superseded-shell");
+        if (shellEntry) {
+          shellEntry.classList.remove("lh-superseded-shell");
+          shellEntry.setAttribute("data-lh-entry-msg-id", ev.messageId || "");
+          const sideBtn = shellEntry.querySelector(".lh-step-side-btn");
+          if (sideBtn) sideBtn.setAttribute("data-lh-msg-id", ev.messageId || "");
+          proseEl = shellEntry.querySelector(".lh-turn-prose");
+          if (proseEl) proseEl.setAttribute("data-lh-msg-id", ev.messageId || "");
+        }
+      }
+      if (!proseEl) {
         const chat = runtime.storeReady && runtime.store() ? runtime.store().getChat(ev.chatId) : null;
         const msg = chat && Array.isArray(chat.messages) ? chat.messages.find((m) => m.id === ev.messageId) : null;
         const inferredRole =
@@ -41,7 +52,7 @@
             <span class="lh-role-tag"><span class="lh-braille-spinner" aria-hidden="true"></span>${roleInfo.label}</span>
             <button type="button" class="lh-step-side-btn" data-lh-action="open-step-side" data-lh-chat-id="${runtime.esc(ev.chatId)}" data-lh-msg-id="${runtime.esc(ev.messageId)}" title="针对此步旁路追问"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z"/></svg></button>
           </div>
-          <details class="lh-think-details" style="display:none"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body"></div></details>
+          <details class="lh-think-details lh-step-think" style="display:none"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body"></div></details>
           <div class="lh-turn-prose" data-lh-msg-id="${runtime.esc(ev.messageId)}"></div>
         `;
         const runningBar = stream.querySelector(".lh-running-bar");
@@ -61,10 +72,10 @@
         }
       }
       if (entryEl && ev.reasoning) {
-        let details = entryEl.querySelector(".lh-think-details");
+        let details = entryEl.querySelector(".lh-step-think");
         if (!details) {
           details = document.createElement("details");
-          details.className = "lh-think-details";
+          details.className = "lh-think-details lh-step-think";
           details.innerHTML = `<summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body"></div>`;
           proseEl.parentNode.insertBefore(details, proseEl);
         } else if (details.compareDocumentPosition(proseEl) & 2) {
@@ -108,7 +119,7 @@
     function renderPhaseRail(chat) {
       if (chat && chat.kind === "practice") {
         return `
-          <div class="lh-phase-rail practice" aria-label="提取练习">
+          <div class="lh-phase-rail practice" ${runtime.labelAttr("aria-label", "提取练习", "Retrieval practice")}>
             <div class="lh-phase-step active">
               <span class="lh-phase-index">${runtime.svgIcon("pencil", 12)}</span>
               <div class="lh-phase-meta">
@@ -155,7 +166,7 @@
       ];
 
       return `
-        <div class="lh-phase-rail" aria-label="推演阶段">
+        <div class="lh-phase-rail" ${runtime.labelAttr("aria-label", "推演阶段", "Derivation stages")}>
           ${steps
             .map(
               (st) => `
@@ -208,7 +219,7 @@
                 <span class="lh-session-title">${runtime.esc(c.goal || (isPractice ? "提取练习" : "未命名推演"))}</span>
                 <span class="lh-session-meta"><span>${statusLabel}</span>${c.chapterKey ? `<span>· ${runtime.esc(c.chapterKey)}</span>` : ""}</span>
               </button>
-              <button type="button" class="lh-session-del" data-lh-action="delete-chat" data-lh-chat-id="${runtime.esc(c.id)}" title="删除会话" aria-label="删除会话">✕</button>
+              <button type="button" class="lh-session-del" data-lh-action="delete-chat" data-lh-chat-id="${runtime.esc(c.id)}" ${runtime.labelAttr("title", "删除会话", "Delete session")} ${runtime.labelAttr("aria-label", "删除会话", "Delete session")}>✕</button>
             </div>
           `;
         })
@@ -216,15 +227,15 @@
 
       const mobileOpenCls = isPractice && runtime.practiceMobileRailOpen && runtime.isMobileWorkbenchViewport() ? " mobile-open" : "";
       return `
-        <${colTag} class="lh-sessions-col${mobileOpenCls}" aria-label="${isPractice ? "练习会话列表" : "推演会话列表"}">
+        <${colTag} class="lh-sessions-col${mobileOpenCls}" ${mobileOpenCls ? 'role="dialog" aria-modal="true"' : ""} ${runtime.labelAttr("aria-label", isPractice ? "练习会话列表" : "推演会话列表", isPractice ? "Practice sessions" : "Tutor sessions")}>
           <div class="lh-sessions-head">
             <h3>${titleHtml}</h3>
             <div class="lh-sessions-head-actions">
               <button type="button" class="lh-btn primary lh-new-session-btn" data-lh-action="${newAction}">+ ${newBtnHtml}</button>
               ${
                 !isPractice
-                  ? `<button type="button" class="lh-mini-btn lh-rail-accordion-btn" data-lh-action="toggle-sessions-rail" title="折叠/展开会话列表" aria-label="折叠或展开会话列表" aria-expanded="${runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon(runtime.sessionsRailCollapsed ? "chevronRight" : "chevronDown", 14)}</button>`
-                  : `<button type="button" class="lh-mini-btn lh-mobile-rail-close-only" data-lh-action="close-practice-mobile-rail" title="关闭练习会话列表" aria-label="关闭练习会话列表">✕</button>`
+                  ? `<button type="button" class="lh-mini-btn lh-rail-accordion-btn" data-lh-action="toggle-sessions-rail" ${runtime.labelAttr("title", "折叠/展开会话列表", "Toggle session list")} ${runtime.labelAttr("aria-label", "折叠或展开会话列表", "Toggle session list")} aria-expanded="${runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon(runtime.sessionsRailCollapsed ? "chevronRight" : "chevronDown", 14)}</button>`
+                  : `<button type="button" class="lh-mini-btn lh-mobile-rail-close-only" data-lh-action="close-practice-mobile-rail" ${runtime.labelAttr("title", "关闭练习会话列表", "Close practice sessions")} ${runtime.labelAttr("aria-label", "关闭练习会话列表", "Close practice sessions")}>✕</button>`
               }
             </div>
           </div>
@@ -240,7 +251,7 @@
 
     function pacingToggle(courseId, chat, running) {
       const mode = chat ? chat.pacingMode || "deep" : launchModes.get(courseId) || "deep";
-      return `<div class="lh-pacing-toggle" role="group" aria-label="学习节奏 / Pacing" data-course="${runtime.esc(courseId)}" data-chat="${runtime.esc(chat?.id || "")}">
+      return `<div class="lh-pacing-toggle" role="group" ${runtime.labelAttr("aria-label", "学习节奏", "Pacing")} data-course="${runtime.esc(courseId)}" data-chat="${runtime.esc(chat?.id || "")}">
         ${[["deep", "精学", "Deep Mastery"], ["sprint", "冲刺", "Exam Sprint"]].map(([value, zh, en]) => `<button type="button" data-lh-action="set-pacing" data-mode="${value}" aria-pressed="${value === mode}" ${running ? "disabled" : ""}>${runtime.bi(zh, en)}</button>`).join("")}
       </div>`;
     }
@@ -303,7 +314,7 @@
               ${runtime.renderWbRailToggleBtnHtml()}
             </div>
             <div class="lh-alert warn">
-              ${runtime.bi("尚未完成接口配置：", "API not configured: ")}${runtime.esc(ready.reason)}
+              ${runtime.bi(...runtime.readinessLabels(ready))}
             </div>
             <button type="button" class="lh-btn primary" data-lh-action="open-settings">${runtime.bi("打开 AI 设置", "Open AI Settings")}</button>
           </div>
@@ -338,7 +349,7 @@
                 <label for="lhLaunchGoal">${runtime.bi("学习目标", "Learning Goal")}</label>
                 ${runtime.renderMathToolbarHtml("lhLaunchGoal", { compact: true })}
               </div>
-              <textarea id="lhLaunchGoal" class="lh-textarea" rows="3" placeholder="例如：为什么 Bézout 等式能由带余除法与最小正整数存在性推出？"></textarea>
+              <textarea id="lhLaunchGoal" class="lh-textarea" rows="3" ${runtime.labelAttr("placeholder", "例如：为什么 Bézout 等式能由带余除法与最小正整数存在性推出？", "For example, how do division with remainder and the least positive integer imply Bézout’s identity?")}></textarea>
               ${runtime.renderMathPreviewSlotHtml("lhLaunchGoal", "")}
             </div>
             <div class="lh-launch-row">
@@ -359,7 +370,7 @@
     function renderPracticeLaunchPanel(ctx) {
       const s = runtime.store();
       const ready = s.isReady();
-      const sessionsToggleBtn = `<button type="button" class="lh-mini-btn lh-practice-rail-toggle-btn" data-lh-action="toggle-sessions-rail" title="打开/收起练习会话列表" aria-label="打开或收起练习会话列表" aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.practiceMobileRailOpen ? "true" : "false") : runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon("menu", 14)} ${runtime.bi("练习会话", "Sessions")}</button>`;
+      const sessionsToggleBtn = `<button type="button" class="lh-mini-btn lh-practice-rail-toggle-btn" data-lh-action="toggle-sessions-rail" ${runtime.labelAttr("title", "打开/收起练习会话列表", "Toggle practice sessions")} ${runtime.labelAttr("aria-label", "打开或收起练习会话列表", "Toggle practice sessions")} aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.practiceMobileRailOpen ? "true" : "false") : runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon("menu", 14)} ${runtime.bi("练习会话", "Sessions")}</button>`;
       if (!ready.ok) {
         return `
           <div class="lh-launch-panel">
@@ -368,7 +379,7 @@
               ${sessionsToggleBtn}
             </div>
             <div class="lh-alert warn">
-              ${runtime.bi("尚未完成接口配置：", "API not configured: ")}${runtime.esc(ready.reason)}
+              ${runtime.bi(...runtime.readinessLabels(ready))}
             </div>
             <button type="button" class="lh-btn primary" data-lh-action="open-settings">${runtime.bi("打开 AI 设置", "Open AI Settings")}</button>
           </div>
@@ -412,7 +423,7 @@
                 <label for="lhPracticeGoal">${runtime.bi("练习方向（可选，留空即按章节盲测）", "Practice Focus (Optional — leave blank for blind retrieval)")}</label>
                 ${runtime.renderMathToolbarHtml("lhPracticeGoal", { compact: true })}
               </div>
-              <textarea id="lhPracticeGoal" class="lh-textarea" rows="2" placeholder="可选：例如“真题风格综合判断”或留空由教练盲测出题"></textarea>
+              <textarea id="lhPracticeGoal" class="lh-textarea" rows="2" ${runtime.labelAttr("placeholder", "可选：例如“真题风格综合判断”或留空由教练盲测出题", "Optional. Describe a practice goal or leave blank for a blind test.")}></textarea>
               ${runtime.renderMathPreviewSlotHtml("lhPracticeGoal", "")}
             </div>
             ${chips ? `<div><span class="lh-hint-text">${runtime.bi("按章节快速启动：", "Quick start by chapter:")}</span><div class="lh-preset-chips">${chips}</div></div>` : ""}
@@ -841,7 +852,7 @@
       // Reasoning-First: always render .lh-think-details above .lh-turn-prose
       const thinkHtml =
         reasoning && String(reasoning).trim()
-          ? `<details class="lh-think-details"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body">${runtime.esc(reasoning)}</div></details>`
+          ? `<details class="lh-think-details lh-step-think"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body">${runtime.esc(reasoning)}</div></details>`
           : "";
 
       const rejectedErrorMap = Array.isArray(meta.rejectedTools) ? null : getRejectedToolErrors(chat);
@@ -922,14 +933,16 @@
       const verifyList = Array.isArray(meta.verifyCards) ? meta.verifyCards : [];
       const verifyHtml = verifyList.length ? verifyList.map((vc) => renderVerifyCard(vc)).join("") : "";
 
-      const hasVisibleBody = Boolean(
-        String(content || "").trim() || verifyHtml || planBlockHtml || cardsHtml || posedQuestionHtml || pq
+      const hasAcceptedArtifact = Boolean(verifyHtml || planBlockHtml || cardsHtml || posedQuestionHtml || pq);
+      const isRejectedOnly = Boolean(
+        rejectedTools.length > 0 && !hasAcceptedArtifact && !meta.isStreaming && !m.aborted
       );
+      const hasVisibleBody = Boolean(String(content || "").trim() || hasAcceptedArtifact);
       let statusNoteHtml = "";
-      if (!hasVisibleBody && !meta.isStreaming && !m.aborted) {
-        if (rejectedTools.length > 0) {
-          statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-rejected" role="note">${runtime.bi("本步工具调用未通过校验，未生成有效题目", "Tool call failed validation; no valid question produced")}</div>`;
-        } else if (tcs.some((tc) => tc && tc.name === "lh_lookup_course")) {
+      if (isRejectedOnly) {
+        statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-rejected" role="note">${runtime.bi("本步工具调用未通过校验，未生成有效题目", "Tool call failed validation; no valid question produced")}</div>`;
+      } else if (!hasVisibleBody && !meta.isStreaming && !m.aborted) {
+        if (tcs.some((tc) => tc && tc.name === "lh_lookup_course")) {
           statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-internal" role="note">${runtime.bi("已查阅课程资料", "Checked course reference")}</div>`;
         } else if (m.failed || meta.failed) {
           statusNoteHtml = `<div class="lh-turn-status lh-hint-text is-empty" role="note">${runtime.bi("本步未输出有效题目或正文", "No visible question or response produced")}</div>`;
@@ -943,6 +956,8 @@
 
       const dividerHtml = isCont ? `<div class="lh-step-divider" aria-hidden="true"></div>` : "";
       const streamingBadge = meta.isStreaming ? `<span class="lh-braille-spinner" aria-hidden="true"></span>` : "";
+      const supersededTraceHtml = typeof meta.supersededTraceHtml === "string" ? meta.supersededTraceHtml : "";
+      const proseCls = isRejectedOnly && String(content || "").trim() ? "lh-turn-prose is-orphaned-prose" : "lh-turn-prose";
 
       return `
         ${dividerHtml}
@@ -954,8 +969,9 @@
               ${sideBtnHtml}
             </span>
           </div>
+          ${supersededTraceHtml}
           ${thinkHtml}
-          <div class="lh-turn-prose" data-lh-msg-id="${runtime.esc(msgId)}">${runtime.mdCited(content || "", courseId)}</div>
+          <div class="${proseCls}" data-lh-msg-id="${runtime.esc(msgId)}">${runtime.mdCited(content || "", courseId)}</div>
           ${statusNoteHtml}
           ${verifyHtml}
           ${planBlockHtml}
@@ -963,6 +979,28 @@
           ${posedQuestionHtml}
         </div>
       `;
+    }
+
+    function renderSupersededTrace(supersededSteps) {
+      if (!Array.isArray(supersededSteps) || !supersededSteps.length) return "";
+      const allLookup = supersededSteps.every((s) => Boolean(s && s.isLookupOnly));
+      const anyLookup = supersededSteps.some((s) => Boolean(s && s.isLookupOnly));
+      const count = supersededSteps.length;
+      const summaryLabel = allLookup
+        ? runtime.bi(`已查阅课程资料 (${count})`, `Checked course reference (${count})`)
+        : anyLookup
+        ? runtime.bi(`前置检索与自动修正记录 (${count})`, `Course lookup & self-correction trace (${count})`)
+        : runtime.bi(`自动修正记录 (${count})`, `Self-correction trace (${count})`);
+      const lines = supersededSteps.map((st, idx) => {
+        const tag = st.isLookupOnly
+          ? runtime.bi(`[${idx + 1}] 查阅课程资料`, `[${idx + 1}] Course lookup`)
+          : st.isRejectedAttempt
+          ? runtime.bi(`[${idx + 1}] 工具调用自动修正`, `[${idx + 1}] Tool call self-correction`)
+          : runtime.bi(`[${idx + 1}] 空响应自动重试`, `[${idx + 1}] Empty step retried`);
+        const r = st.reasoning && String(st.reasoning).trim() ? `\n${runtime.esc(String(st.reasoning).trim())}` : "";
+        return `${tag}${r}`;
+      });
+      return `<details class="lh-think-details lh-superseded-trace"><summary>${summaryLabel}</summary><div class="lh-think-body">${lines.join("\n\n")}</div></details>`;
     }
 
     function renderStreamMessages(chat, isRunning) {
@@ -997,16 +1035,40 @@
               out.push(`<div class="lh-learner-record"><div class="lh-learner-meta"><strong>${runtime.bi("追问", "Follow-up")}</strong></div>${uCitesHtml}<div class="lh-learner-prose">${runtime.md(um.content || "")}</div></div>`);
             } else if (item.type === "assistant-group") {
               const steps = Array.isArray(item.steps) ? item.steps : [];
-              steps.forEach((step, idx) => {
-                const stepMsg = step.message || step.msg || step;
-                out.push(
-                  renderAssistantStep(
-                    stepMsg,
-                    chat,
-                    Object.assign({}, step, { isContinuation: idx > 0 || Boolean(step.hasStepDivider) })
-                  )
-                );
-              });
+              const supersededSteps = steps.filter((s) => Boolean(s && s.superseded));
+              const visibleSteps = steps.filter((s) => !s || !s.superseded);
+              const traceHtml = renderSupersededTrace(supersededSteps);
+              if (visibleSteps.length === 0 && supersededSteps.length > 0) {
+                const role = item.agentRole || (chat.kind === "practice" ? "practitioner" : "teacher");
+                const roleInfo = runtime.roleDisplayInfo(role);
+                const lastSup = supersededSteps[supersededSteps.length - 1];
+                const lastId = (lastSup && lastSup.id) || item.id || "";
+                out.push(`
+                  <div class="lh-turn-entry role-${runtime.esc(roleInfo.cls)} lh-superseded-shell" data-lh-entry-msg-id="${runtime.esc(lastId)}">
+                    <div class="lh-turn-header">
+                      <span class="lh-role-tag"><span class="lh-braille-spinner" aria-hidden="true"></span>${roleInfo.label}</span>
+                      <button type="button" class="lh-step-side-btn" data-lh-action="open-step-side" data-lh-chat-id="${runtime.esc(chat.id)}" data-lh-msg-id="${runtime.esc(lastId)}" title="针对此步旁路追问"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z"/></svg></button>
+                    </div>
+                    ${traceHtml}
+                    <details class="lh-think-details lh-step-think" style="display:none"><summary>${runtime.bi("思考过程", "Thinking")}</summary><div class="lh-think-body"></div></details>
+                    <div class="lh-turn-prose" data-lh-msg-id=""></div>
+                  </div>
+                `);
+              } else {
+                visibleSteps.forEach((step, visIdx) => {
+                  const stepMsg = step.message || step.msg || step;
+                  out.push(
+                    renderAssistantStep(
+                      stepMsg,
+                      chat,
+                      Object.assign({}, step, {
+                        isContinuation: visIdx > 0,
+                        supersededTraceHtml: visIdx === 0 ? traceHtml : ""
+                      })
+                    )
+                  );
+                });
+              }
             } else if (item.type === "assistant" || item.type === "assistant-step") {
               const stepMsg = item.message || item.msg || item;
               out.push(renderAssistantStep(stepMsg, chat, item));
@@ -1186,7 +1248,7 @@
           </div>
           ${
             popOpen
-              ? `<div class="lh-stats-popover" role="region" aria-label="上下文与缓存详情">
+              ? `<div class="lh-stats-popover" role="region" ${runtime.labelAttr("aria-label", "上下文与缓存详情", "Context and cache details")}>
                    <div class="lh-stats-popover-grid">
                      <div><strong>${runtime.bi("当前窗口占用：", "Window used: ")}</strong>${compacted ? runtime.bi("待下一轮响应更新", "Pending next turn") : windowText}</div>
                      <div><strong>${runtime.bi("累计输入 Token：", "Total Input: ")}</strong>${inputText}</div>
@@ -1310,7 +1372,7 @@
         .join("");
 
       return `
-        <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" style="max-width:100%;height:auto;display:block;margin:0 auto;" role="img" aria-label="概念依赖图">
+        <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" style="max-width:100%;height:auto;display:block;margin:0 auto;" role="img" ${runtime.labelAttr("aria-label", "概念依赖图", "Concept dependencies")}>
           <defs>
             <marker id="${runtime.esc(mId)}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
@@ -1324,10 +1386,10 @@
 
     function renderPlanGraph(chat) {
       const plan = chat && chat.plan;
-      const toggleBtnHtml = `<button type="button" class="lh-mini-btn lh-rail-accordion-btn" data-lh-action="toggle-plan-panel" title="折叠/展开依赖图" aria-label="折叠或展开依赖图" aria-expanded="${runtime.planPanelCollapsed ? "false" : "true"}">${runtime.svgIcon(runtime.planPanelCollapsed ? "chevronRight" : "chevronDown", 14)}</button>`;
+      const toggleBtnHtml = `<button type="button" class="lh-mini-btn lh-rail-accordion-btn" data-lh-action="toggle-plan-panel" ${runtime.labelAttr("title", "折叠/展开依赖图", "Toggle dependency map")} ${runtime.labelAttr("aria-label", "折叠或展开依赖图", "Toggle dependency map")} aria-expanded="${runtime.planPanelCollapsed ? "false" : "true"}">${runtime.svgIcon(runtime.planPanelCollapsed ? "chevronRight" : "chevronDown", 14)}</button>`;
       if (!plan || !Array.isArray(plan.nodes) || !plan.nodes.length) {
         return `
-          <section class="lh-map-col" aria-label="依赖规划图">
+          <section class="lh-map-col" ${runtime.labelAttr("aria-label", "依赖规划图", "Dependency map")}>
             <div class="lh-map-header">
               <h4>${runtime.bi("最小依赖图", "Lesson map")}</h4>
               <div class="lh-map-header-actions">${toggleBtnHtml}</div>
@@ -1346,18 +1408,18 @@
         .join("");
 
       return `
-        <section class="lh-map-col" aria-label="依赖规划图">
+        <section class="lh-map-col" ${runtime.labelAttr("aria-label", "依赖规划图", "Dependency map")}>
           <div class="lh-map-header">
             <h4>${plan.goalTitle ? runtime.esc(plan.goalTitle) : runtime.bi("最小依赖图", "Lesson map")}</h4>
             <div class="lh-map-header-actions">
-              <button type="button" class="lh-mini-btn" data-lh-action="open-map-zoom" data-lh-chat-id="${runtime.esc(chat.id)}" title="放大查看依赖图" aria-label="放大查看依赖图">⤢</button>
+              <button type="button" class="lh-mini-btn" data-lh-action="open-map-zoom" data-lh-chat-id="${runtime.esc(chat.id)}" ${runtime.labelAttr("title", "放大查看依赖图", "Enlarge dependency map")} ${runtime.labelAttr("aria-label", "放大查看依赖图", "Enlarge dependency map")}>⤢</button>
               ${toggleBtnHtml}
             </div>
           </div>
           <div class="lh-svg-stage">
             ${renderPlanSvgMarkup(chat, "lhArrow")}
           </div>
-          ${planRefs ? `<div class="lh-plan-refs" aria-label="概念来源引用">${planRefs}</div>` : ""}
+          ${planRefs ? `<div class="lh-plan-refs" ${runtime.labelAttr("aria-label", "概念来源引用", "Concept sources")}>${planRefs}</div>` : ""}
           <div class="lh-legend">
             <span class="lh-legend-item"><span class="lh-swatch" style="background:var(--lh-held);"></span>${runtime.bi("已掌握", "Already solid")}</span>
             <span class="lh-legend-item"><span class="lh-swatch" style="background:var(--lh-goal);"></span>${runtime.bi("当前", "Current")}</span>
@@ -1378,12 +1440,12 @@
           : "0 / 0"
         : "0 / 0";
       return `
-        <div class="lh-find-bar" id="lhFindBar" role="search" aria-label="会话内查找">
-          <input type="search" id="lhFindInput" class="lh-input lh-find-input" placeholder="会话内查找… (Enter 下一个 / Shift+Enter 上一个 / Esc 关闭)" aria-label="会话内查找" value="${runtime.esc(findState.query)}" />
+        <div class="lh-find-bar" id="lhFindBar" role="search" ${runtime.labelAttr("aria-label", "会话内查找", "Find in session")}>
+          <input type="search" id="lhFindInput" class="lh-input lh-find-input" ${runtime.labelAttr("placeholder", "会话内查找… (Enter 下一个 / Shift+Enter 上一个 / Esc 关闭)", "Find in session… (Enter for next, Shift+Enter for previous, Esc to close)")} ${runtime.labelAttr("aria-label", "会话内查找", "Find in session")} value="${runtime.esc(findState.query)}" />
           <span class="lh-find-count" id="lhFindCount">${runtime.esc(label)}</span>
-          <button type="button" class="lh-mini-btn" data-lh-action="find-prev" aria-label="上一个匹配">↑</button>
-          <button type="button" class="lh-mini-btn" data-lh-action="find-next" aria-label="下一个匹配">↓</button>
-          <button type="button" class="lh-mini-btn" data-lh-action="find-close" aria-label="关闭查找">✕</button>
+          <button type="button" class="lh-mini-btn" data-lh-action="find-prev" ${runtime.labelAttr("aria-label", "上一个匹配", "Previous match")}>↑</button>
+          <button type="button" class="lh-mini-btn" data-lh-action="find-next" ${runtime.labelAttr("aria-label", "下一个匹配", "Next match")}>↓</button>
+          <button type="button" class="lh-mini-btn" data-lh-action="find-close" ${runtime.labelAttr("aria-label", "关闭查找", "Close search")}>✕</button>
         </div>
       `;
     }
@@ -1642,10 +1704,10 @@
       const rootCls = `lh-workbench lh-workbench-2col${runtime.wbRailCollapsed ? " rail-collapsed" : ""}${runtime.sessionsRailCollapsed ? " sessions-collapsed" : ""}${runtime.planPanelCollapsed ? " plan-collapsed" : ""}${mobileRailActive ? " mobile-rail-open" : ""}`;
       const railBackdropHtml = `<div class="lh-wb-rail-backdrop${mobileRailActive ? " open" : ""}" data-lh-action="close-wb-mobile-rail" aria-hidden="true"></div>`;
       const renderWbRail = (activeChat) => `
-        <aside class="lh-wb-rail${mobileRailActive ? " mobile-open" : ""}" aria-label="会话与依赖导图">
+        <aside class="lh-wb-rail${mobileRailActive ? " mobile-open" : ""}" ${mobileRailActive ? 'role="dialog" aria-modal="true"' : ""} ${runtime.labelAttr("aria-label", "会话与依赖导图", "Sessions and dependency map")}>
           <div class="lh-wb-rail-head">
             <span class="lh-wb-rail-title">${runtime.svgIcon("panelRight", 14)} ${runtime.bi("会话与导图", "Sessions & Map")}</span>
-            <button type="button" class="lh-mini-btn lh-wb-rail-close-btn" data-lh-action="toggle-wb-rail" title="收起/展开推演侧栏" aria-label="收起或展开推演侧栏" aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.wbMobileRailOpen ? "true" : "false") : runtime.wbRailCollapsed ? "false" : "true"}">${runtime.svgIcon("panelRight", 14)} ${runtime.bi("收起", "Hide")}</button>
+            <button type="button" class="lh-mini-btn lh-wb-rail-close-btn" data-lh-action="toggle-wb-rail" ${runtime.labelAttr("title", "收起/展开推演侧栏", "Toggle workbench panel")} ${runtime.labelAttr("aria-label", "收起或展开推演侧栏", "Toggle workbench panel")} aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.wbMobileRailOpen ? "true" : "false") : runtime.wbRailCollapsed ? "false" : "true"}">${runtime.svgIcon("panelRight", 14)} ${runtime.bi("收起", "Hide")}</button>
           </div>
           ${sessionsHtml}
           ${renderPlanGraph(activeChat)}
@@ -1690,7 +1752,7 @@
                ${runtime.renderCitationsChipsHtml(fCites, "remove-followup-cite-chip")}
                <div class="lh-followup-tools">${runtime.renderMathToolbarHtml("lhFollowupInput", { compact: true })}</div>
                <div class="lh-followup-box">
-                 <textarea id="lhFollowupInput" class="lh-textarea" rows="2" placeholder="已贯通！可继续自由追问…" aria-label="继续自由追问"></textarea>
+                 <textarea id="lhFollowupInput" class="lh-textarea" rows="2" ${runtime.labelAttr("placeholder", "已贯通！可继续自由追问…", "Ask another question…")} ${runtime.labelAttr("aria-label", "继续自由追问", "Ask a follow-up question")}></textarea>
                  <button type="button" class="lh-btn primary" data-lh-action="send-followup" data-lh-chat-id="${runtime.esc(chat.id)}">${runtime.bi("发送", "Send")}</button>
                </div>
                ${runtime.renderMathPreviewSlotHtml("lhFollowupInput", "")}
@@ -1847,7 +1909,7 @@
                ${runtime.renderCitationsChipsHtml(fCites, "remove-followup-cite-chip")}
                <div class="lh-followup-tools">${runtime.renderMathToolbarHtml("lhFollowupInput", { compact: true })}</div>
                <div class="lh-followup-box">
-                 <textarea id="lhFollowupInput" class="lh-textarea" rows="2" placeholder="可继续向教练追问思路，或点右侧新建下一题…" aria-label="继续练习追问"></textarea>
+                 <textarea id="lhFollowupInput" class="lh-textarea" rows="2" ${runtime.labelAttr("placeholder", "可继续向教练追问思路，或点右侧新建下一题…", "Ask about the solution or start another problem…")} ${runtime.labelAttr("aria-label", "继续练习追问", "Ask a practice follow-up")}></textarea>
                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
                    <button type="button" class="lh-btn primary" data-lh-action="send-followup" data-lh-chat-id="${runtime.esc(chat.id)}">${runtime.bi("发送", "Send")}</button>
                    <button type="button" class="lh-btn" data-lh-action="new-practice">${runtime.bi("再练一题", "New Practice")}</button>
@@ -1869,7 +1931,7 @@
             <div class="lh-stream-col">
               <div class="lh-session-bar">
                 <div class="lh-session-bar-left">
-                  <button type="button" class="lh-mini-btn lh-practice-rail-toggle-btn" data-lh-action="toggle-sessions-rail" title="折叠/展开会话列表" aria-label="折叠或展开会话列表" aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.practiceMobileRailOpen ? "true" : "false") : runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon("menu", 14)}</button>
+                  <button type="button" class="lh-mini-btn lh-practice-rail-toggle-btn" data-lh-action="toggle-sessions-rail" ${runtime.labelAttr("title", "折叠/展开会话列表", "Toggle session list")} ${runtime.labelAttr("aria-label", "折叠或展开会话列表", "Toggle session list")} aria-expanded="${runtime.isMobileWorkbenchViewport() ? (runtime.practiceMobileRailOpen ? "true" : "false") : runtime.sessionsRailCollapsed ? "false" : "true"}">${runtime.svgIcon("menu", 14)}</button>
                   <span class="lh-goal-heading">${runtime.esc(chat.goal || "提取练习")}</span>
                   ${chat.chapterKey ? `<span class="lh-chapter-tag">${runtime.chapterDisplayName(ctx, chat.chapterKey)}</span>` : ""}
                 </div>

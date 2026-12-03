@@ -107,10 +107,7 @@ const REPLIES = [
 ];
 
 H.test("E2E: launch → MCQ probe (local grading) → probe_done → plan + code_fill check", async () => {
-  if (!jsdom) {
-    console.log("SKIP jsdom not installed");
-    return;
-  }
+  if (!jsdom) H.skip("jsdom not installed");
   const { w, LH, bodies, errors, main } = await boot(REPLIES);
 
   assert.ok(w.document.getElementById("lhHeaderSlot"), "header AI button slot");
@@ -152,8 +149,14 @@ H.test("E2E: launch → MCQ probe (local grading) → probe_done → plan + code
   assert.ok(!JSON.stringify(Object.assign({}, w.localStorage._map ? Object.fromEntries(w.localStorage._map) : {})).includes("SECRET"));
 
   dock = main().querySelector(".lh-dock");
+  const reveal = dock.querySelector("[data-lh-check-reveal]");
+  assert.ok(reveal, "reading-mode check can be revealed");
+  assert.equal(dock.querySelector(".lh-kp-box, #lhDockAnswer"), null, "answer controls hidden until reveal");
+  reveal.click();
+  dock = main().querySelector(".lh-dock");
   const kp = dock.querySelector(".lh-kp-box");
-  const editor = dock.querySelector("textarea");
+  const editor = dock.querySelector("#lhDockAnswer");
+  assert.ok(editor, "code editor for revealed check");
   assert.ok(kp, "knowledge-points panel for code_fill");
   assert.ok(kp.compareDocumentPosition(editor) & w.Node.DOCUMENT_POSITION_FOLLOWING, "knowledge points shown above the editor");
 

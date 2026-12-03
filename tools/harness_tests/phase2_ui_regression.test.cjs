@@ -130,16 +130,11 @@ function makeChatResp(content, toolCalls) {
   };
 }
 
-(async () => {
-  if (!jsdom) {
-    console.log("SKIP phase2_ui_regression.test.cjs: jsdom not installed");
-    return;
-  }
-
-  // -------------------------------------------------------------------------
-  // Regression 1 (P1-1): Workbench filters out practice chats
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 1 (P1-1): Workbench filters out practice chats
+// -------------------------------------------------------------------------
+H.test("P1-1: workbench listChats & active selection filter out practice chats", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootUiWindow();
     const s = win.LearnHarness.store;
     await configureProfile(win);
@@ -150,7 +145,7 @@ function makeChatResp(content, toolCalls) {
       kind: "practice",
       goal: "Practice Only Goal"
     });
-    // Even if localStorage activeChat was pointed at a practice chat, workbench must ignore it
+  // Even if localStorage activeChat was pointed at a practice chat, workbench must ignore it
     win.localStorage.setItem("lh:ui:activeChat:j1ac", pracChat.id);
 
     win.location.hash = "#/j1ac/harness";
@@ -162,7 +157,7 @@ function makeChatResp(content, toolCalls) {
     assert.ok(!doc.querySelector(".lh-phase-rail.practice"), "P1-1: practice phase rail never rendered on #/harness");
     assert.ok(doc.querySelector(".lh-launch-panel"), "P1-1: launch panel shown when no teach chats exist");
 
-    // Add older teach chat while newer practice chat exists
+  // Add older teach chat while newer practice chat exists
     const teachChat = await s.createChat({
       courseId: "j1ac",
       chapterKey: "ch2",
@@ -178,13 +173,13 @@ function makeChatResp(content, toolCalls) {
     const titles2 = Array.from(doc.querySelectorAll(".lh-workbench .lh-session-title")).map((e) => e.textContent);
     assert.deepStrictEqual(titles2, ["Teach Session Goal"], "P1-1: workbench sidebar lists only teach chats");
     assert.ok(doc.querySelector(".lh-goal-heading").textContent.includes("Teach Session Goal"), "P1-1: workbench selects teach chat over newer practice chat");
-    console.log("PASS P1-1: workbench listChats & active selection filter out practice chats");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 2 (P1-2): Evidence chapter fallback & human-readable labels (no UUIDs)
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 2 (P1-2): Evidence chapter fallback & human-readable labels (no UUIDs)
+// -------------------------------------------------------------------------
+H.test("P1-2: evidence chapter fallback & clean human-readable labels", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootUiWindow({ loadGraph: true });
     const s = win.LearnHarness.store;
     await configureProfile(win);
@@ -225,7 +220,7 @@ function makeChatResp(content, toolCalls) {
     });
     await s.deleteChat(deletedPrac.id);
 
-    // Probe evidence without chapterKey/title -> falls back to teachCh2.chapterKey + strips "free:"
+  // Probe evidence without chapterKey/title -> falls back to teachCh2.chapterKey + strips "free:"
     await s.addEvidence({
       courseId: "j1ac",
       nodeRef: "free:归纳基步骤",
@@ -235,7 +230,7 @@ function makeChatResp(content, toolCalls) {
       confidence: 60,
       at: 1000
     });
-    // Practice evidence without chapterKey/title -> falls back to pracCh5.chapterKey + problem title
+  // Practice evidence without chapterKey/title -> falls back to pracCh5.chapterKey + problem title
     await s.addEvidence({
       courseId: "j1ac",
       nodeRef: `practice:${pracCh5.id}:call_99`,
@@ -245,7 +240,7 @@ function makeChatResp(content, toolCalls) {
       confidence: 40,
       at: 2000
     });
-    // Deleted practice evidence without chapterKey/title -> never leaks UUID/practice: prefix
+  // Deleted practice evidence without chapterKey/title -> never leaks UUID/practice: prefix
     await s.addEvidence({
       courseId: "j1ac",
       nodeRef: `practice:${deletedPrac.id}:call_del`,
@@ -255,7 +250,7 @@ function makeChatResp(content, toolCalls) {
       confidence: 85,
       at: 3000
     });
-    // Evidence carrying explicit chapterKey + title (with XSS attempt)
+  // Evidence carrying explicit chapterKey + title (with XSS attempt)
     await s.addEvidence({
       courseId: "j1ac",
       chapterKey: "ch3",
@@ -282,7 +277,7 @@ function makeChatResp(content, toolCalls) {
     }
     assert.ok(!doc.querySelector(".lh-evidence-page script, .lh-evidence-page img[onerror]"), "P1-2: XSS sanitized in evidence titles");
 
-    // Filter ch5 -> shows pracCh5 practice evidence with readable problem title
+  // Filter ch5 -> shows pracCh5 practice evidence with readable problem title
     let chFilter = doc.getElementById("lhEvChapterFilter");
     chFilter.value = "ch5";
     chFilter.dispatchEvent(new win.Event("change", { bubbles: true }));
@@ -290,7 +285,7 @@ function makeChatResp(content, toolCalls) {
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 1, "P1-2: ch5 filter finds practice evidence via chat.chapterKey");
     assert.ok(doc.querySelector(".lh-tl-concept").textContent.includes("辗转相除求余"), "P1-2: practice title resolved from lh_pose_problem");
 
-    // Filter ch2 -> finds probe evidence via teachCh2.chapterKey
+  // Filter ch2 -> finds probe evidence via teachCh2.chapterKey
     chFilter = doc.getElementById("lhEvChapterFilter");
     chFilter.value = "ch2";
     chFilter.dispatchEvent(new win.Event("change", { bubbles: true }));
@@ -298,24 +293,24 @@ function makeChatResp(content, toolCalls) {
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 1, "P1-2: ch2 filter finds probe evidence via chat.chapterKey");
     assert.strictEqual(doc.querySelector(".lh-tl-concept").textContent, "归纳基步骤", "P1-2: free: prefix stripped");
 
-    // Filter ch3 -> finds explicit chapterKey/title record
+  // Filter ch3 -> finds explicit chapterKey/title record
     chFilter = doc.getElementById("lhEvChapterFilter");
     chFilter.value = "ch3";
     chFilter.dispatchEvent(new win.Event("change", { bubbles: true }));
     await flush(6);
     assert.strictEqual(doc.querySelectorAll(".lh-tl-item").length, 1, "P1-2: ch3 filter finds record via ev.chapterKey");
     assert.ok(doc.querySelector(".lh-tl-concept").textContent.includes("矩阵秩性质"), "P1-2: explicit ev.title displayed");
-    console.log("PASS P1-2: evidence chapter fallback & clean human-readable labels");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 3 (P1-3 & P2-4): confirm-rebind refreshes background & missing key message
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 3 (P1-3 & P2-4): confirm-rebind refreshes background & missing key message
+// -------------------------------------------------------------------------
+H.test("P1-3 & P2-4: confirm-rebind refreshes background & empty profile key error accurate", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootUiWindow();
     const s = win.LearnHarness.store;
 
-    // P2-4: Empty profile with missing key -> accurate "请先填写 API Key" error
+  // P2-4: Empty profile with missing key -> accurate "请先填写 API Key" error
     win.location.hash = "#/j1ac/harness";
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(8);
@@ -335,7 +330,7 @@ function makeChatResp(content, toolCalls) {
     assert.ok(missingErr.includes("请先填写 API Key"), `P2-4: expected missing-key prompt, got "${missingErr}"`);
     assert.ok(!missingErr.includes("Base URL 已修改"), "P2-4: must not falsely claim Base URL changed on empty profile");
 
-    // Configure real key, save, then change Base URL and save -> url_changed state
+  // Configure real key, save, then change Base URL and save -> url_changed state
     const keyInp = doc.getElementById("lhSetApiKey");
     keyInp.value = "sk-bound-secret";
     keyInp.dispatchEvent(new win.Event("input", { bubbles: true }));
@@ -349,23 +344,23 @@ function makeChatResp(content, toolCalls) {
     await flush(8);
     assert.strictEqual(s.keyStatus(s.getActiveProfile().id), "url_changed", "profile enters url_changed state");
 
-    // Background workbench should currently show unconfigured warning
+  // Background workbench should currently show unconfigured warning
     const warnBefore = doc.querySelector(".lh-launch-panel .lh-alert.warn");
     assert.ok(warnBefore, "P1-3: background workbench shows unconfigured warning before confirm-rebind");
 
-    // Click confirm-rebind -> background workbench refreshes immediately (warning disappears)
+  // Click confirm-rebind -> background workbench refreshes immediately (warning disappears)
     doc.querySelector('[data-lh-action="confirm-rebind"]').click();
     await flush(8);
     assert.strictEqual(s.keyStatus(s.getActiveProfile().id), "ok", "P1-3: keyStatus becomes ok after confirm-rebind");
     assert.ok(!doc.querySelector(".lh-launch-panel .lh-alert.warn"), "P1-3: background launch warning cleared immediately on confirm-rebind");
     doc.querySelector('[data-lh-action="close-settings"]').click();
-    console.log("PASS P1-3 & P2-4: confirm-rebind refreshes background & empty profile key error accurate");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 4 (P2-1): Candidate premises editor + patch.premises on confirm
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 4 (P2-1): Candidate premises editor + patch.premises on confirm
+// -------------------------------------------------------------------------
+H.test("P2-1: candidate premises editor allows removing discarded & adding same-course premises", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootUiWindow({ loadGraph: true });
     const s = win.LearnHarness.store;
     await configureProfile(win);
@@ -431,7 +426,7 @@ function makeChatResp(content, toolCalls) {
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
 
-    // Discard cand_discard -> dependent cand_dep shows discarded warning and premise editor
+  // Discard cand_discard -> dependent cand_dep shows discarded warning and premise editor
     doc.querySelector(`[data-lh-action="discard-candidate"][data-lh-cand-id="${candDiscard.id}"]`).click();
     await flush(8);
     const depCard = doc.querySelector(`.lh-cand-card[data-lh-cand-id="${candDep.id}"]`);
@@ -439,7 +434,7 @@ function makeChatResp(content, toolCalls) {
     assert.ok(depCard.querySelector(".lh-dep-chip.is-discarded"), "P2-1: discarded premise chip highlighted");
     assert.ok(depCard.querySelector(".lh-cand-prem-warn"), "P2-1: discarded premise warning shown");
 
-    // Verify addPremise select lists same-course prop & pending candidate, excludes cross-course & discarded
+  // Verify addPremise select lists same-course prop & pending candidate, excludes cross-course & discarded
     const addSel = depCard.querySelector('[data-lh-cand-field="addPremise"]');
     const addOpts = Array.from(addSel.options).map((o) => o.value);
     assert.ok(addOpts.includes(sameCourseProp.id), "P2-1: same-course proposition available in addPremise");
@@ -447,7 +442,7 @@ function makeChatResp(content, toolCalls) {
     assert.ok(!addOpts.includes("prop_other_1"), "P2-1: cross-course proposition excluded");
     assert.ok(!addOpts.includes(candDiscard.id), "P2-1: discarded candidate excluded from addPremise");
 
-    // Remove discarded premise, add confirmed same-course proposition, and confirm cand_dep
+  // Remove discarded premise, add confirmed same-course proposition, and confirm cand_dep
     depCard.querySelector(`[data-lh-action="remove-cand-premise"][data-lh-premise-id="${candDiscard.id}"]`).click();
     await flush(6);
     const addSel2 = doc.querySelector(`.lh-cand-card[data-lh-cand-id="${candDep.id}"] [data-lh-cand-field="addPremise"]`);
@@ -463,13 +458,13 @@ function makeChatResp(content, toolCalls) {
     const confirmedDep = savedProps.find((p) => p.title === "依赖前置的命题");
     assert.ok(confirmedDep, "P2-1: dependent candidate confirmed into propositions");
     assert.deepStrictEqual(Array.from(confirmedDep.premises), [sameCourseProp.id], "P2-1: updated patch.premises persisted");
-    console.log("PASS P2-1: candidate premises editor allows removing discarded & adding same-course premises");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 5 (P2-2): force:true re-extract button & accurate 0-pending status
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 5 (P2-2): force:true re-extract button & accurate 0-pending status
+// -------------------------------------------------------------------------
+H.test("P2-2: explicit force:true re-extract & accurate 0-new-candidate messaging", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     let llmCalls = 0;
     const { win, doc } = await bootUiWindow({
       loadGraph: true,
@@ -514,19 +509,19 @@ function makeChatResp(content, toolCalls) {
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
 
-    // 1st extract -> produces 1 pending candidate
+  // 1st extract -> produces 1 pending candidate
     doc.querySelector('[data-lh-action="extract-from-inbox"]').click();
     await flush(15);
     assert.strictEqual(doc.querySelectorAll(".lh-cand-card").length, 1, "initial extract produces 1 pending candidate");
     const status1 = doc.querySelector(".lh-inbox-panel .lh-alert.ok")?.textContent || "";
     assert.ok(status1.includes("1 条待确认"), `accurate pending status (${status1})`);
 
-    // Discard it
+  // Discard it
     doc.querySelector('[data-lh-action="discard-candidate"]').click();
     await flush(8);
     assert.strictEqual(doc.querySelectorAll(".lh-cand-card").length, 0, "candidate discarded");
 
-    // 2nd normal extract -> hits cache, 0 pending -> MUST NOT say "已提取 1 条候选命题，请在知识图谱收件箱中确认"
+  // 2nd normal extract -> hits cache, 0 pending -> MUST NOT say "已提取 1 条候选命题，请在知识图谱收件箱中确认"
     const callsBeforeCached = llmCalls;
     doc.querySelector('[data-lh-action="extract-from-inbox"]').click();
     await flush(10);
@@ -535,7 +530,7 @@ function makeChatResp(content, toolCalls) {
     assert.ok(!statusCached.includes("已提取 1 条"), `P2-2: must not mislead with '已提取 1 条', got "${statusCached}"`);
     assert.ok(statusCached.includes("已丢弃") && statusCached.includes("强制重提"), `P2-2: accurately reports discarded history & force option (${statusCached})`);
 
-    // Explicit force re-extract button -> bypasses cache and creates new pending candidate
+  // Explicit force re-extract button -> bypasses cache and creates new pending candidate
     const forceBtn = doc.querySelector('[data-lh-action="reextract-from-inbox"]');
     assert.ok(forceBtn, "P2-2: explicit force re-extract button rendered in inbox");
     forceBtn.click();
@@ -543,18 +538,18 @@ function makeChatResp(content, toolCalls) {
     assert.ok(llmCalls > callsBeforeCached, "P2-2: force re-extract invoked LLM");
     assert.strictEqual(doc.querySelectorAll(".lh-cand-card").length, 1, "P2-2: force re-extract restored pending candidate to inbox");
 
-    // Also check workbench session bar has reextract-chat when chat has history
+  // Also check workbench session bar has reextract-chat when chat has history
     win.location.hash = "#/j1ac/harness";
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
     assert.ok(doc.querySelector('[data-lh-action="reextract-chat"]'), "P2-2: session bar also exposes force re-extract button");
-    console.log("PASS P2-2: explicit force:true re-extract & accurate 0-new-candidate messaging");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 6 (P2-3): delete-chat closes bound side panel
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 6 (P2-3): delete-chat closes bound side panel
+// -------------------------------------------------------------------------
+H.test("P2-3: delete-chat closes bound side panel without disturbing unrelated threads", async () => {
+    if (!jsdom) H.skip("jsdom not installed");
     const { win, doc } = await bootUiWindow();
     const s = win.LearnHarness.store;
     await configureProfile(win);
@@ -564,7 +559,7 @@ function makeChatResp(content, toolCalls) {
     win.dispatchEvent(new win.HashChangeEvent("hashchange"));
     await flush(10);
 
-    // Open side panel bound to c1
+  // Open side panel bound to c1
     win.LearnHarness.ui.openSidePanel({
       threadKey: `chat:${c1.id}:m1`,
       chatId: c1.id,
@@ -577,12 +572,12 @@ function makeChatResp(content, toolCalls) {
     await flush(6);
     assert.ok(doc.getElementById("lhSidePanel").classList.contains("open"), "side panel opened for c1");
 
-    // Delete c1 -> side panel must close
+  // Delete c1 -> side panel must close
     doc.querySelector(`[data-lh-action="delete-chat"][data-lh-chat-id="${c1.id}"]`).click();
     await flush(10);
     assert.ok(!doc.getElementById("lhSidePanel").classList.contains("open"), "P2-3: deleting bound chat closes side panel");
 
-    // Opening side panel on a static card (chatId: null) stays open when deleting an unrelated chat
+  // Opening side panel on a static card (chatId: null) stays open when deleting an unrelated chat
     const c2 = await s.createChat({ courseId: "j1ac", chapterKey: "ch1", kind: "teach", goal: "Unrelated Chat" });
     win.APP.refresh();
     await flush(6);
@@ -599,23 +594,17 @@ function makeChatResp(content, toolCalls) {
     doc.querySelector(`[data-lh-action="delete-chat"][data-lh-chat-id="${c2.id}"]`).click();
     await flush(8);
     assert.ok(doc.getElementById("lhSidePanel").classList.contains("open"), "P2-3: unrelated card side panel stays open");
-    console.log("PASS P2-3: delete-chat closes bound side panel without disturbing unrelated threads");
-  }
+});
 
-  // -------------------------------------------------------------------------
-  // Regression 7: Bilingual (lang-en), focus-visible, theme CSS invariants
-  // -------------------------------------------------------------------------
-  {
+// -------------------------------------------------------------------------
+// Regression 7: Bilingual (lang-en), focus-visible, theme CSS invariants
+// -------------------------------------------------------------------------
+H.test("CSS/Theme/A11y invariants", async () => {
     const css = readText("assets/harness/harness.css");
     assert.ok(!/color:\s*(?:#fff\b|#ffffff\b|white\b)/i.test(css), "no hardcoded white text color in harness.css");
     assert.ok(!/fonts\.googleapis|cdn\.jsdelivr|unpkg\.com/i.test(css), "no external CDN links in harness.css");
     assert.ok(css.includes(".lh-chip-remove:focus-visible"), "focus-visible rule on premise remove button");
     assert.ok(css.includes(".lh-premise-select:focus-visible"), "focus-visible rule on premise select");
-    console.log("PASS CSS/Theme/A11y invariants");
-  }
-
-  console.log("phase2_ui_regression.test.cjs: all passed");
-})().catch((err) => {
-  console.error(err);
-  process.exit(1);
 });
+
+H.run();

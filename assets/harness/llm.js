@@ -72,6 +72,18 @@
     return new LlmError("network", msg, { detail, cause: err });
   }
 
+  async function readResponseText(response, signal) {
+    try {
+      const text = await response.text();
+      if (signal?.aborted) throw new LlmError("aborted", "已停止");
+      return text;
+    } catch (err) {
+      const failure = makeFetchError(err, signal);
+      if (response.ok || failure.kind === "aborted") throw failure;
+      return ""; // The HTTP status still explains a failure with no readable body.
+    }
+  }
+
   function resolveUrls(baseUrl, opts) {
     const o = opts || {};
     const u = String(baseUrl || "").trim().replace(/\/+$/, "");
@@ -89,7 +101,7 @@
         modelsUrl
       };
     }
-    if (/\/v\d+$/i.test(u)) {
+    if (/\/v\d+(?:beta\d*|alpha\d*)?(?:\/openai)?$/i.test(u)) {
       return {
         chatUrl: `${u}/chat/completions`,
         modelsUrl: `${u}/models`
@@ -342,42 +354,62 @@
 
   function createSseParser(onData) {
     let buffer = "";
+    let skipLeadingLF = false;
+    let finished = false;
+    let fields = [];
+
+    function dispatch(payload) {
+      if (finished) return true;
+      if (payload.trim() === "[DONE]") {
+        finished = true;
+        onData("[DONE]");
+        return true;
+      }
+      let packet;
+      try { packet = JSON.parse(payload); } catch (_) { return false; }
+      onData(packet);
+      return true;
+    }
+
+    function flushEvent() {
+      if (!fields.length) return;
+      const payload = fields.join("\n");
+      fields = [];
+      if (payload.trim() && !dispatch(payload)) {
+        throw new LlmError("parse", "流式响应包含无效的 JSON 数据，请重试");
+      }
+    }
 
     function processLine(line) {
-      const clean = line.replace(/\r$/, "");
-      if (!clean || clean.startsWith(":")) return;
-      if (!clean.startsWith("data:")) return;
-      const payload = clean.slice(5).trim();
-      if (!payload) return;
-      if (payload === "[DONE]") {
-        onData("[DONE]");
-        return;
+      if (finished) return;
+      if (line === "") flushEvent();
+      else if (line.startsWith("data:")) {
+        const field = line.slice(5).replace(/^ /, "");
+        // Deliver a complete single-line packet even if this relay never sends
+        // a blank separator. Multi-line JSON is assembled at the event boundary.
+        if (fields.length || !dispatch(field)) fields.push(field);
       }
-      let pkt;
-      try {
-        pkt = JSON.parse(payload);
-      } catch (_) {
-        return;
-      }
-      onData(pkt);
     }
 
     return {
       push(textChunk) {
-        if (!textChunk) return;
-        buffer += String(textChunk);
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() || "";
-        for (let i = 0; i < lines.length; i++) {
-          processLine(lines[i]);
+        if (!textChunk || finished) return;
+        let text = String(textChunk);
+        if (skipLeadingLF && text.startsWith("\n")) text = text.slice(1);
+        skipLeadingLF = text.endsWith("\r");
+        const lines = text.split(/\r\n|[\r\n]/);
+        if (lines.length === 1) {
+          buffer += text;
+          return;
         }
+        lines[0] = buffer + lines[0];
+        buffer = lines.pop();
+        lines.forEach(processLine);
       },
       end() {
-        if (buffer) {
-          const rest = buffer;
-          buffer = "";
-          processLine(rest);
-        }
+        if (buffer) processLine(buffer);
+        buffer = "";
+        flushEvent();
       }
     };
   }
@@ -681,7 +713,7 @@
         signal: init.signal
       });
       if (!res.ok && res.headers.get("X-LH-Error") === "bridge") {
-        const detail = await res.text().catch(() => "");
+        const detail = await readResponseText(res, init.signal);
         let message = "代理转发失败，请检查网关地址和启动状态";
         let errCode = "";
         try {
@@ -971,6 +1003,29 @@
     return { id };
   }
 
+  // The sketchpad supplies Chat-style text and base64 image parts. Translate
+  // those parts before wrapping the message in each provider's wire format.
+  function inputParts(content, protocol) {
+    const parts = Array.isArray(content) ? content : [{ type: "text", text: content }];
+    return parts.map(part => {
+      if (part.type === "text") {
+        if (protocol === "gemini-native") return { text: part.text };
+        return { type: protocol === "openai-responses" ? "input_text" : "text", text: part.text };
+      }
+      if (part.type === "image_url") {
+        const url = part.image_url?.url;
+        if (protocol === "openai-responses") return { type: "input_image", image_url: url };
+        const image = /^data:(image\/[\w.+-]+);base64,([\s\S]+)$/.exec(url || "");
+        if (image) {
+          return protocol === "gemini-native"
+            ? { inlineData: { mimeType: image[1], data: image[2] } }
+            : { type: "image", source: { type: "base64", media_type: image[1], data: image[2] } };
+        }
+      }
+      throw new LlmError("bad_request", "当前接口不支持该消息内容格式");
+    });
+  }
+
   function buildProtocolRequest(opts, mode = opts.toolMode, compat) {
     const profile = opts.profile || {};
     const protocol = detectProtocol(profile);
@@ -1014,7 +1069,7 @@
           input.push({ type: "function_call_output", call_id: m.tool_call_id, output: m.content });
           continue;
         }
-        if (m.content) input.push({ role: m.role, content: m.content });
+        if (m.content) input.push({ role: m.role, content: Array.isArray(m.content) ? inputParts(m.content, protocol) : m.content });
         for (const tc of m.tool_calls || []) {
           input.push({ type: "function_call", call_id: tc.id, name: tc.function.name, arguments: tc.function.arguments });
         }
@@ -1044,7 +1099,7 @@
         parts.push(gemini ? { functionResponse: { id: geminiCallMetadata(m.tool_call_id).id, name, response: { output: m.content } } }
           : { type: "tool_result", tool_use_id: m.tool_call_id, content: m.content });
       } else if (m.content) {
-        parts.push(gemini ? { text: m.content } : { type: "text", text: m.content });
+        parts.push(...inputParts(m.content, protocol));
       }
       for (const tc of m.tool_calls || []) {
         const name = tc.function.name;
@@ -1111,9 +1166,9 @@
 
   function consumePacket(protocol, pkt, state) {
     if (!pkt || pkt === "[DONE]") return;
-    const error = pkt.error || pkt.response?.error;
+    const error = pkt.error || pkt.response?.error || (pkt.type === "error" && pkt);
     if (error || pkt.type === "response.failed" || pkt.status === "failed") {
-      const detail = error?.message || JSON.stringify(error || pkt.status || pkt.type);
+      const detail = String(error?.message || JSON.stringify(error || pkt.status || pkt.type));
       throw new LlmError(error?.type === "invalid_request_error" ? "bad_request" : "server", `服务端异常：${detail.slice(0, 300)}`, { detail });
     }
     collectUsage(state.usage, pkt.usage);
@@ -1242,7 +1297,7 @@
     }
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
+      const errText = await readResponseText(res, opts.signal);
       const effortRejected = /\b(?:reasoning_effort|reasoning\.effort|reasoning effort|thinking_effort|thinking effort)\b|(?:unknown|unrecognized|unsupported|extra_forbidden)[^"'\n]{0,40}["']?\breasoning\b/i.test(errText);
       if ((res.status === 400 || res.status === 422) && body.stream_options && /\b(?:stream[_ ]?options|include[_ ]?usage)\b/i.test(errText)) {
         return { retryCompat: { omitStreamOptions: true } };
@@ -1293,7 +1348,7 @@
 
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("text/event-stream")) {
-      const rawText = await res.text();
+      const rawText = await readResponseText(res, opts.signal);
       let json;
       try {
         json = JSON.parse(rawText);
@@ -1310,31 +1365,39 @@
 
     let streamDone = false;
     const parser = createSseParser((pkt) => {
-      if (pkt === "[DONE]") {
-        streamDone = true;
-        return;
-      }
+      if (streamDone) return;
       consumePacket(protocol, pkt, state);
+      streamDone = pkt === "[DONE]" ||
+        (protocol === "anthropic-messages" && pkt?.type === "message_stop") ||
+        (protocol === "openai-responses" && ["response.completed", "response.incomplete"].includes(pkt?.type));
     });
 
+    if (!res.body) throw new LlmError("parse", "流式响应缺少正文");
     const reader = res.body.getReader();
     const decoder = new TextDecoder("utf-8");
+    const cancelReader = () => { reader.cancel?.()?.catch(() => {}); };
+    let reachedEOF = false;
+    opts.signal?.addEventListener("abort", cancelReader, { once: true });
     try {
-      while (!streamDone) {
-        if (opts.signal && opts.signal.aborted) {
-          throw new LlmError("aborted", "已停止");
-        }
+      while (!streamDone && !opts.signal?.aborted) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done) { reachedEOF = true; break; }
+        if (opts.signal?.aborted) break;
         parser.push(decoder.decode(value, { stream: true }));
         maybeEmit(false);
       }
-      const tail = decoder.decode();
-      if (tail) parser.push(tail);
+      if (opts.signal?.aborted) throw new LlmError("aborted", "已停止");
+      parser.push(decoder.decode());
       parser.end();
+      if (!streamDone && !state.finishReason) {
+        throw new LlmError("network", "流式响应在完成前中断，请重试");
+      }
     } catch (err) {
-      if (err instanceof LlmError) throw err;
       throw makeFetchError(err, opts.signal);
+    } finally {
+      opts.signal?.removeEventListener("abort", cancelReader);
+      if (!reachedEOF) cancelReader();
+      reader.releaseLock?.();
     }
 
     maybeEmit(true);
@@ -1387,11 +1450,11 @@
     }
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
+      const errText = await readResponseText(res, o.signal);
       throw makeHttpError(res.status, errText);
     }
 
-    const rawText = await res.text();
+    const rawText = await readResponseText(res, o.signal);
     let data;
     try {
       data = JSON.parse(rawText);
@@ -1481,7 +1544,7 @@
       throw makeFetchError(err, o.signal);
     }
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
+      const detail = await readResponseText(res, o.signal);
       let errMsg = "";
       let errCode = "";
       try {
@@ -1518,7 +1581,7 @@
         { status: res.status, detail }
       );
     }
-    const rawText = await res.text();
+    const rawText = await readResponseText(res, o.signal);
     try {
       return JSON.parse(rawText);
     } catch (err) {

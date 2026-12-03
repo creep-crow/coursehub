@@ -722,4 +722,106 @@ H.test("16. projectView records rejectedTools after posedQuestion and suppresses
   ]);
 });
 
+H.test("17. projectView annotates isLookupOnly, isRejectedAttempt, and superseded flags across error, live-retry, and succeeded groups", async () => {
+  const { LH } = await setupEnv();
+  const baseMsgs = [
+    { id: "k1", role: "user", display: "kickoff", content: "Goal" },
+    {
+      id: "a_lk1",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Lookup 1",
+      toolCalls: [{ id: "tc_lk1", name: "lh_lookup_course", arguments: { chapterKey: "ch3" } }]
+    },
+    { id: "t_lk1", role: "tool", toolCallId: "tc_lk1", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+    {
+      id: "a_lk2",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Lookup 2",
+      toolCalls: [{ id: "tc_lk2", name: "lh_lookup_course", arguments: { chapterKey: "ch2" } }]
+    },
+    { id: "t_lk2", role: "tool", toolCallId: "tc_lk2", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+    {
+      id: "a_rej",
+      role: "assistant",
+      agentRole: "prober",
+      content: "Orphaned preamble before rejected tool call",
+      reasoning: "Try probe",
+      toolCalls: [{ id: "tc_rej", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Q?" } }]
+    },
+    {
+      id: "t_rej",
+      role: "tool",
+      toolCallId: "tc_rej",
+      toolName: "lh_pose_probe",
+      display: "hidden",
+      content: JSON.stringify({ error: "Transfer gate" })
+    }
+  ];
+
+  // 1. Settled error group (isRunning = false, no primary step): superseded must stay FALSE so diagnostics remain visible
+  const failedChat = { id: "c_sup_err", kind: "teach", phase: "probe", status: "error", messages: baseMsgs.slice() };
+  const vmErr = LH.view.projectView(failedChat, { isRunning: false });
+  const gErr = vmErr.items[1];
+  assert.equal(gErr.steps.length, 3);
+  assert.equal(gErr.steps[0].isLookupOnly, true);
+  assert.equal(gErr.steps[1].isLookupOnly, true);
+  assert.equal(gErr.steps[2].isRejectedAttempt, true);
+  assert.deepEqual(plain(gErr.steps.map((s) => s.superseded)), [false, false, false]);
+
+  // 2. Live retrying group (isRunning = true): lookup and rejected steps fold immediately while retrying,
+  // even if stale settled step IDs are still present in streamingIds alongside a newly streaming trailing step!
+  const vmLive = LH.view.projectView(failedChat, {
+    isRunning: true,
+    streamingIds: new Set(["a_lk1", "a_lk2", "a_rej"])
+  });
+  assert.deepEqual(plain(vmLive.items[1].steps.map((s) => s.isStreaming)), [false, false, false]);
+  assert.deepEqual(plain(vmLive.items[1].steps.map((s) => s.superseded)), [true, true, true]);
+
+  const liveWithActive4 = {
+    id: "c_sup_live4",
+    kind: "teach",
+    phase: "probe",
+    status: "running",
+    messages: baseMsgs.concat([{ id: "a_live4", role: "assistant", agentRole: "prober", content: "", reasoning: "" }])
+  };
+  const vmLive4 = LH.view.projectView(liveWithActive4, {
+    isRunning: true,
+    streamingIds: new Set(["a_lk1", "a_lk2", "a_rej", "a_live4"])
+  });
+  assert.deepEqual(plain(vmLive4.items[1].steps.map((s) => s.isStreaming)), [false, false, false, true]);
+  assert.deepEqual(plain(vmLive4.items[1].steps.map((s) => s.superseded)), [true, true, true, false]);
+
+  // 3. Settled succeeded group (Call 4 poses valid probe): steps[0..2] superseded, step[3] primary, key order preserved
+  const okMsgs = baseMsgs.concat([
+    {
+      id: "a_ok",
+      role: "assistant",
+      agentRole: "prober",
+      content: "Final valid intro",
+      reasoning: "Valid probe",
+      toolCalls: [{ id: "tc_ok", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Valid Q?" } }]
+    }
+  ]);
+  const okChat = {
+    id: "c_sup_ok",
+    kind: "teach",
+    phase: "probe",
+    status: "idle",
+    pending: { kind: "probe", toolCallId: "tc_ok", toolName: "lh_pose_probe", payload: { format: "free", prompt: "Valid Q?" } },
+    messages: okMsgs
+  };
+  const vmOk = LH.view.projectView(okChat, { isRunning: false });
+  const gOk = vmOk.items[1];
+  assert.equal(gOk.steps.length, 4);
+  assert.deepEqual(plain(gOk.steps.map((s) => s.superseded)), [true, true, true, false]);
+  const keys = Object.keys(gOk.steps[2]);
+  assert.ok(keys.indexOf("rejectedTools") < keys.indexOf("isRejectedAttempt"));
+  assert.ok(keys.indexOf("isRejectedAttempt") < keys.indexOf("isLookupOnly"));
+  assert.ok(keys.indexOf("isLookupOnly") < keys.indexOf("superseded"));
+});
+
 H.run();

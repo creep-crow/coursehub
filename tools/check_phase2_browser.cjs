@@ -2,25 +2,31 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-// Install playwright-core and Chromium, or set LH_PLAYWRIGHT_MODULE to an existing module.
-const { chromium } = require(process.env.LH_PLAYWRIGHT_MODULE || 'playwright-core');
 const { pathToFileURL } = require('node:url');
-const ROOT = process.argv[2] || path.resolve(__dirname, '..');
-const OUT = path.join(ROOT, 'artifacts/phase2-screenshots');
+const ROOT = path.resolve(process.argv[2] || path.join(__dirname, ".."));
+const playwrightPath = process.env.LH_PLAYWRIGHT_MODULE || require.resolve("playwright-core", {
+  paths: [path.join(ROOT, ".wave-tools"), __dirname]
+});
+const { chromium } = require(playwrightPath);
+const launchOptions = { chromiumSandbox: true };
+if (process.env.LH_CHROME_EXECUTABLE) launchOptions.executablePath = path.resolve(process.env.LH_CHROME_EXECUTABLE);
+// A common output root keeps each phase's screenshots and result file together.
+const outputRoot = process.env.LH_BROWSER_OUT || path.join(ROOT, "docs/course-work/harness");
+const OUT = path.resolve(outputRoot, "phase2-screenshots");
 fs.mkdirSync(OUT, { recursive: true });
 (async () => {
-  const browser = await chromium.launch({ args: ['--no-sandbox', '--allow-file-access-from-files'] });
+  const browser = await chromium.launch(launchOptions);
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('https://cdn.jsdelivr.net/**', r => r.abort());
+  await page.route(/^https?:/, route => route.abort());
   let calls = 0;
   await page.route('https://phase2.example.test/**', async r => {
     calls++;
     const tool = (name, args, content = '') => ({ choices: [{ message: { role: 'assistant', content, tool_calls: [{ id: 'call_' + calls, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] });
     const text = content => ({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 30 } });
     let response;
-    if (calls === 1) response = tool('lh_pose_problem', { title: '整数判断', type: 'mcq', difficulty: 'easy', statement: '已知整数 $a=12$、$b=18$。以下哪个数是它们的最大公因数？', options: ['3', '6', '12'], correctIndex: 1, solution: '用带余除法：$18=12+6$，$12=2\\times6$，因此最大公因数为 $6$。' }, '先独立判断，再写下你选择的理由。');
+    if (calls === 1) response = tool('lh_pose_problem', { targetConceptId: 'j1ac:ch5:12dd84bf', questionPhase: 'check', title: '整数判断', type: 'mcq', difficulty: 'easy', statement: '已知整数 $a=12$、$b=18$。以下哪个数是它们的最大公因数？', options: ['3', '6', '12'], correctIndex: 1, solution: '用带余除法：$18=12+6$，$12=2\\times6$，因此最大公因数为 $6$。' }, '先独立判断，再写下你选择的理由。');
     else if (calls === 2) response = tool('lh_conclude_problem', { outcome: 'solved', feedback: '你找到了最后一个非零余数，并说明它为什么同时整除两个数。', recallCue: '最大公因数在一次带余相除后保持不变。', solution: '$18=1\\times12+6$，$12=2\\times6$，所以 $\\gcd(12,18)=6$。' });
     else if (calls === 3) response = text(JSON.stringify({ propositions: [{ tempId: 't1', title: '欧几里得算法的不变量', statement: '若 a=qb+r，则 gcd(a,b)=gcd(b,r)。', premises: [], reasoning: 'a、b 的公因数也整除 r=a-qb；b、r 的公因数也整除 a=qb+r。' }] }));
     else if (calls === 4) response = text(JSON.stringify({ reviews: [{ tempId: 't1', decision: 'different', matchId: null, identityReason: '新命题描述算法不变量，已有节点只给出整除定义。' }] }));
@@ -34,14 +40,12 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForSelector('#lhPracticeChapter');
   await page.selectOption('#lhPracticeChapter', 'ch5');
   await page.click('[data-lh-action="start-practice"]');
+  await page.click('[data-lh-check-reveal]');
   await page.waitForSelector('.lh-mcq-option');
   async function screenshot(name) { for (const theme of ['light', 'dark']) { await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme); await page.screenshot({ path: path.join(OUT, name + '-' + theme + '.png') }); } }
   await screenshot('01-practice');
-  await page.click('.lh-mcq-option[data-lh-original-index="1"]').catch(async () => {
-    const opts = page.locator('.lh-mcq-option');
-    for (let i = 0; i < await opts.count(); i++) if ((await opts.nth(i).innerText()).trim().endsWith('6')) { await opts.nth(i).click(); return; }
-    throw Error('Correct MCQ option not found');
-  });
+  await page.locator('.lh-mcq-option').filter({ has: page.locator('input[data-lh-orig-index="1"]') }).click();
+  await page.locator('input[name="lhConfidenceStop"]').last().check();
   await page.fill('#lhDockThinking', '18 除以 12 余 6，12 除以 6 余 0，最后非零余数是 6。');
   await page.click('.lh-dock [data-lh-action="submit-answer"]');
   await page.waitForSelector('[data-lh-action="extract-chat"]');

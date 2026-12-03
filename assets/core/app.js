@@ -15,13 +15,20 @@
   const Hub = window.CourseHub;
   const BUILTIN_VIEWS = ["overview", "practice", "past-exams", "labs"];
 
+  function preference(key, legacyKey, fallback, allowed) {
+    let legacy;
+    try { legacy = localStorage.getItem(legacyKey); } catch { /* Storage can be unavailable over file://. */ }
+    const value = Hub.storage.get(key, legacy || fallback);
+    return allowed.includes(value) ? value : fallback;
+  }
+
   const STATE = {
     courseId: null,
     course: null,
     currentView: "overview",
     currentChapterTab: "concepts",
-    langMode: Hub.storage.get("lang", localStorage.getItem("legacy_course_lang") || "bilingual"),
-    theme: Hub.storage.get("theme", localStorage.getItem("legacy_course_theme") || "light"),
+    langMode: preference("lang", "legacy_course_lang", "bilingual", ["bilingual", "zh", "en"]),
+    theme: preference("theme", "legacy_course_theme", "light", ["light", "dark"]),
     masteredIds: {},
     practiceFilterChapter: "all",
     practiceFilterType: "all",
@@ -240,7 +247,13 @@
     const allQ = getAllPracticeQuestions();
     const done = allQ.filter((q) => STATE.masteredIds[q.id]).length;
     const summary = `${done} / ${allQ.length}`;
-    if (pill) pill.style.display = STATE.course ? "" : "none";
+    if (pill) {
+      pill.style.display = STATE.course ? "" : "none";
+      const label = uiText("已掌握", "Mastered");
+      $("masteredLabel").textContent = label;
+      pill.title = uiText("打开题库", "Open practice bank");
+      pill.setAttribute("aria-label", `${label} ${summary}. ${pill.title}`);
+    }
     const el = $("masteredCountText");
     if (el) el.textContent = summary;
     const sbCount = document.querySelector(".mobile-mastered-count");
@@ -256,8 +269,24 @@
 
   const expandedSummaries = new Set();
 
+  function uiText(zh, en, bilingual = `${zh} · ${en}`) {
+    if (STATE.langMode === "en") return en || zh;
+    if (STATE.langMode === "zh") return zh || en;
+    return bilingual;
+  }
+
+  function readingLabel(zh, en, both = `${zh} · ${en}`) {
+    return `<span data-reading-zh="${escapeHtml(zh)}" data-reading-en="${escapeHtml(en)}" data-reading-both="${escapeHtml(both)}">${sanitizeInlineHtml(uiText(zh, en, both))}</span>`;
+  }
+
+  function groupLabel(key, zh, en) {
+    const label = navLabel(key, `${zh} · ${en}`);
+    const split = label.indexOf(" · ");
+    return split < 0 ? label : uiText(label.slice(0, split), label.slice(split + 3));
+  }
+
   function compactLabel(zh, en) {
-    return `<span class="compact-zh">${sanitizeInlineHtml(zh)}</span><span class="compact-en" lang="en">${sanitizeInlineHtml(en || zh)}</span>`;
+    return `<span class="compact-zh" lang="zh-CN">${sanitizeInlineHtml(zh)}</span><span class="compact-en" lang="en">${sanitizeInlineHtml(en || zh)}</span>`;
   }
 
   function mobileHeading(zh, en, metaZh, metaEn) {
@@ -268,6 +297,21 @@
     return `<button type="button" class="study-summary-toggle" aria-controls="${id}" aria-expanded="${expandedSummaries.has(id)}" onclick="window.APP.toggleSummary(this)">
       ${compactLabel(zh, en)} ${iconSvg("chevronUp", 16)}
     </button>`;
+  }
+
+  let searchTimer = null;
+  let searchOpener = null;
+
+  function cancelSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+
+  function runSearch() {
+    cancelSearch();
+    if (!STATE.course || parseHash().courseId !== STATE.courseId) return;
+    render();
+    if (isMobileViewport()) window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function syncSearchClearBtn() {
@@ -310,7 +354,10 @@
     else openMobileSearch();
   }
 
+  let drawerOpener = null;
   function openMobileDrawer() {
+    if (!isMobileViewport() || $("appSidebar")?.classList.contains("open")) return;
+    drawerOpener = document.activeElement;
     closeMobileSearch(false);
     const sb = $("appSidebar");
     const bd = $("sidebarBackdrop");
@@ -345,7 +392,11 @@
     }
     document.body.classList.remove("mobile-drawer-open");
     if (btn) btn.setAttribute("aria-expanded", "false");
-    if (restoreFocus && wasOpen && btn) btn.focus();
+    if (wasOpen && restoreFocus) {
+      const opener = drawerOpener?.isConnected && drawerOpener !== document.body ? drawerOpener : btn;
+      opener?.focus({ preventScroll: true });
+    }
+    drawerOpener = null;
   }
 
   function toggleMobileDrawer() {
@@ -377,6 +428,7 @@
   }
 
   function renderMathInContainer(container) {
+    if (container?.closest?.(".lab-output")) wrapScrollableTables(container);
     renderMathAttempt(container, 0);
   }
 
@@ -625,7 +677,9 @@
 
   /* ------------------------------------------------------------------ router */
   function parseHash() {
-    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(part => {
+      try { return decodeURIComponent(part); } catch { return part; }
+    });
     const practiceLink = parts[1] === "harness" && parts[2] === "practice" && parts[3];
     return { courseId: parts[0] || null, view: practiceLink ? "harness-practice" : parts[1] || "overview" };
   }
@@ -659,17 +713,21 @@
     STATE.course = null;
     STATE.masteredIds = {};
     window.APP_LABS = null;
+    window.MATH_COURSE_DATA = null;
   }
 
   let routeToken = 0;
   async function route() {
     const token = ++routeToken;
+    const requestedHash = location.hash;
+    cancelSearch();
+    searchOpener = null;
     expandedSummaries.clear();
     const { courseId, view } = parseHash();
     const search = $("globalSearchInput");
     if (search) search.value = "";
     closeMobileSearch(false);
-    closeMobileDrawer(false);
+    closeMobileDrawer(true);
 
     if (!courseId) {
       deactivateCourse();
@@ -689,9 +747,13 @@
     }
 
     if (STATE.courseId !== courseId) {
-      const loadingTitle = escapeHtml(rec.manifest.meta.titleZh || rec.id);
+      // Stop interactions and pending mastery reads for the course being left.
+      deactivateCourse();
+      renderShell();
+      const meta = rec.manifest.meta;
+      const loadingTitle = escapeHtml(uiText(meta.titleZh || rec.id, meta.titleEn || rec.id));
       $("mainContent").innerHTML = `
-        <div class="hub-skeleton" aria-busy="true" aria-label="正在加载课程 ${loadingTitle}">
+        <div class="hub-skeleton" aria-busy="true" aria-label="${uiText("正在加载", "Loading")} ${loadingTitle}">
           <div class="hub-skeleton-hero">
             <div class="hub-skeleton-line w-32"></div>
             <div class="hub-skeleton-line w-65 h-lg"></div>
@@ -711,7 +773,7 @@
           </div>
         </div>`;
       await Hub.loadCourse(courseId);
-      if (token !== routeToken) return;
+      if (token !== routeToken || location.hash !== requestedHash) return;
       activateCourse(rec);
     }
 
@@ -726,45 +788,42 @@
 
   /* ------------------------------------------------------------------ shell (header + sidebar) */
   function navItem({ target, course, icon, zh, en, active }) {
-    const attr = course ? `data-course="${escapeHtml(course)}"` : `data-target="${escapeHtml(target)}"`;
+    const attr = course !== undefined ? `data-course="${escapeHtml(course)}"` : `data-target="${escapeHtml(target)}"`;
     return `
-      <button class="nav-item ${active ? "active" : ""}" ${attr}>
+      <button type="button" class="nav-item ${active ? "active" : ""}" ${attr}${active ? ' aria-current="page"' : ""}>
         <span class="nav-icon">${icon}</span>
         <span class="nav-text">
-          <span class="nav-title-zh">${zh}</span>
-          <span class="nav-title-en">${en || ""}</span>
+          <span class="nav-title-zh" lang="zh-CN">${zh}</span>
+          <span class="nav-title-en" lang="en">${en || ""}</span>
         </span>
       </button>`;
   }
 
-  function renderMobileDrawerTools(courses) {
-    const courseOptions =
-      `<option value="">全部课程 · All Courses</option>` +
-      courses
-        .map((r) => {
-          const meta = r.manifest.meta || {};
-          const glyph = stripLeadingEmoji(meta.icon || "");
-          const label = meta.code || meta.titleZh || r.id;
-          return `<option value="${escapeHtml(r.id)}" ${r.id === STATE.courseId ? "selected" : ""}>${glyph ? escapeHtml(glyph) + " " : ""}${escapeHtml(label)}</option>`;
-        })
-        .join("");
+  function courseOptions(courses) {
+    const options = courses.map(({ id, manifest: { meta } }) => {
+      const title = uiText(meta.titleZh || id, meta.titleEn || id);
+      return `<option value="${escapeHtml(id)}" ${id === STATE.courseId ? "selected" : ""}>${escapeHtml(title)}</option>`;
+    });
+    return `<option value="">${uiText("全部课程", "All courses")}</option>` + options.join("");
+  }
 
+  function renderMobileDrawerTools(courses) {
     const allQ = STATE.course ? getAllPracticeQuestions() : [];
     const done = STATE.course ? allQ.filter((q) => STATE.masteredIds[q.id]).length : 0;
 
     return `
       <div class="mobile-drawer-header">
-        <span class="mobile-drawer-title">${iconSvg("book", 16)} <span>课程导航 · Navigation</span></span>
-        <button type="button" class="mobile-drawer-close" data-drawer-close aria-label="关闭导航菜单 / Close Navigation">${iconSvg("close", 18)}</button>
+        <span class="mobile-drawer-title">${iconSvg("book", 16)} <span>${uiText("课程导航", "Navigation")}</span></span>
+        <button type="button" class="mobile-drawer-close" data-drawer-close aria-label="${uiText("关闭导航菜单", "Close navigation")}">${iconSvg("close", 18)}</button>
       </div>
       <div class="mobile-drawer-tools">
         <label class="mobile-drawer-field">
-          <span class="mobile-drawer-label">切换课程 · Course</span>
-          <select class="course-switcher mobile-course-switcher" aria-label="切换课程">${courseOptions}</select>
+          <span class="mobile-drawer-label">${uiText("切换课程", "Switch course")}</span>
+          <select class="course-switcher mobile-course-switcher" aria-label="${uiText("切换课程", "Switch course")}">${courseOptions(courses)}</select>
         </label>
         <div class="mobile-drawer-field">
-          <span class="mobile-drawer-label">阅读语言 · Language Mode</span>
-          <div class="lang-switcher mobile-lang-switcher" role="group" aria-label="语言模式">
+          <span class="mobile-drawer-label">${uiText("阅读语言", "Reading language")}</span>
+          <div class="lang-switcher mobile-lang-switcher" role="group" aria-label="${uiText("阅读语言", "Reading language")}">
             <button type="button" class="lang-btn ${STATE.langMode === "bilingual" ? "active" : ""}" data-lang="bilingual">中英对照</button>
             <button type="button" class="lang-btn ${STATE.langMode === "zh" ? "active" : ""}" data-lang="zh">中文精读</button>
             <button type="button" class="lang-btn ${STATE.langMode === "en" ? "active" : ""}" data-lang="en">English</button>
@@ -773,7 +832,7 @@
         ${
           STATE.course
             ? `<button type="button" class="mobile-progress-btn" data-mobile-progress>
-                <span class="mobile-progress-left">${iconSvg("trophy", 16)} <span>题库掌握进度 · Mastery</span></span>
+                <span class="mobile-progress-left">${iconSvg("trophy", 16)} <span>${uiText("题库掌握进度", "Practice mastery")}</span></span>
                 <span class="mobile-mastered-count tabular-nums">${done} / ${allQ.length}</span>
               </button>`
             : ""
@@ -791,10 +850,10 @@
     if (!STATE.course) {
       sb.innerHTML = `
         ${mobileToolsHtml}
-        <div class="sidebar-group-label">全部课程 · All Courses</div>
+        <div class="sidebar-group-label">${uiText("全部课程", "All courses")}</div>
         ${courses
           .map((r) =>
-            navItem({ course: r.id, icon: renderMetaIcon(r.manifest.meta.icon, "book", 16), zh: r.manifest.meta.titleZh || r.id, en: r.manifest.meta.code || r.manifest.meta.titleEn })
+            navItem({ course: r.id, icon: renderMetaIcon(r.manifest.meta.icon, "book", 16), zh: r.manifest.meta.titleZh || r.id, en: r.manifest.meta.titleEn || r.manifest.meta.code })
           )
           .join("")}
       `;
@@ -806,27 +865,27 @@
     const extViews = getExtensionViews();
     const extViewsHtml = extViews.length
       ? `
-      <div class="sidebar-group-label">AI 伴学 · AI Tutor</div>
+      <div class="sidebar-group-label">${uiText("AI 伴学", "AI Tutor")}</div>
       ${extViews.map(({ viewId, def }) => navItem({ target: viewId, icon: renderMetaIcon(def.icon, "bot", 16), zh: def.navZh || viewId, en: def.navEn || "", active: v === viewId })).join("")}`
       : "";
     sb.innerHTML = `
       ${mobileToolsHtml}
-      <div class="sidebar-group-label">${navLabel("overviewGroup", "总览与真题中心 · Overview")}</div>
+      <div class="sidebar-group-label">${groupLabel("overviewGroup", "总览与真题中心", "Overview")}</div>
       ${navItem({ target: "overview", icon: iconSvg("compass", 16), zh: navLabel("overviewZh", "课程总览与考情雷达"), en: navLabel("overviewEn", "Syllabus &amp; Exam Habits"), active: v === "overview" })}
       ${hasPractice ? navItem({ target: "practice", icon: iconSvg("target", 16), zh: navLabel("practiceZh", "分类强化题库与自测"), en: navLabel("practiceEn", "All Practice &amp; Quiz Bank"), active: v === "practice" }) : ""}
       ${pastExams() ? navItem({ target: "past-exams", icon: iconSvg("scroll", 16), zh: navLabel("pastExamsZh", "历年真题全解"), en: navLabel("pastExamsEn", "Past Exam Papers"), active: v === "past-exams" }) : ""}
 
-      <div class="sidebar-group-label">${navLabel("chaptersGroup", "章节精讲 · Chapters")}</div>
+      <div class="sidebar-group-label">${groupLabel("chaptersGroup", "章节精讲", "Chapters")}</div>
       ${chapterDefs().map((c) => navItem({ target: c.key, icon: renderMetaIcon(c.icon, "book", 16), zh: c.navZh || c.key, en: c.navEn, active: v === c.key })).join("")}
 
       ${
         courseLabs()
-          ? `<div class="sidebar-group-label">${navLabel("labsGroup", "交互式实验室 · Quick Labs")}</div>
+          ? `<div class="sidebar-group-label">${groupLabel("labsGroup", "交互式实验室", "Quick Labs")}</div>
              ${navItem({ target: "labs", icon: iconSvg("flask", 16), zh: navLabel("labsZh", "交互实验室汇总"), en: navLabel("labsEn", "Interactive Sandbox"), active: v === "labs" })}`
           : ""
       }${extViewsHtml}
 
-      <div class="sidebar-group-label">课程中心 · Hub</div>
+      <div class="sidebar-group-label">${uiText("课程中心", "Course hub")}</div>
       ${navItem({ course: "", icon: iconSvg("home", 16), zh: "返回全部课程", en: "All Courses" })}
     `;
   }
@@ -840,37 +899,52 @@
     const mobileTitle = $("mobileBrandTitle");
     const sub = $("brandSubtitle");
     if (badge) badge.innerHTML = renderMetaIcon(brand.badge || (m && m.meta.icon) || site.badge || "", "book", 18);
-    if (title) title.textContent = brand.titleZh || (m ? `${m.meta.titleZh} · ${m.meta.titleEn || ""}` : `${site.titleZh || ""} · ${site.titleEn || ""}`);
-    if (mobileTitle) mobileTitle.innerHTML = m ? compactLabel(m.meta.titleZh || STATE.courseId, m.meta.code || m.meta.titleEn) : compactLabel("课程中心", "Course Hub");
-    if (sub) sub.textContent = brand.subtitle || (m ? m.meta.descEn || "" : site.subtitle || "");
+    const zhTitle = m ? m.meta.titleZh || m.id : site.titleZh || "课程中心";
+    const enTitle = m ? m.meta.titleEn || m.id : site.titleEn || "Course Hub";
+    if (title) title.textContent = uiText(zhTitle, enTitle, brand.titleZh || `${zhTitle} · ${enTitle}`);
+    if (mobileTitle) mobileTitle.textContent = m ? uiText(zhTitle, m.meta.code || enTitle, zhTitle) : uiText("课程中心", "Course Hub", "课程中心");
+    if (sub) sub.textContent = m
+      ? uiText(m.meta.descZh || zhTitle, brand.subtitle || m.meta.descEn || enTitle, brand.subtitle || m.meta.descEn || "")
+      : uiText("讲义精讲 · 真题题库 · 交互实验室", "Lecture notes, past papers & interactive labs", site.subtitle || "");
+    document.title = uiText(zhTitle, enTitle);
 
-    document.title = m ? `${m.meta.code ? m.meta.code + " · " : ""}${m.meta.titleZh} | ${site.titleZh || "Course Hub"}` : `${site.titleZh || ""} | ${site.titleEn || "Course Hub"}`;
-
+    const back = document.querySelector(".brand-logo");
+    if (back) back.title = uiText("返回课程中心", "Back to course hub");
+    const labels = {
+      appSidebar: uiText("课程导航", "Course navigation"),
+      mobileMenuBtn: uiText("打开课程导航", "Open course navigation"),
+      courseSwitcher: uiText("切换课程", "Switch course"),
+      mobileSearchBtn: uiText("搜索课程内容", "Search course"),
+      globalSearchInput: uiText("搜索课程内容", "Search course"),
+      searchClearBtn: uiText("清除或关闭搜索", "Clear or close search")
+    };
+    for (const [id, label] of Object.entries(labels)) {
+      const control = $(id);
+      if (!control) continue;
+      control.setAttribute("aria-label", label);
+      if (control.hasAttribute("title")) control.title = label;
+    }
     const searchWrap = $("searchWrapper");
     if (searchWrap) searchWrap.style.display = STATE.course ? "" : "none";
     const mobileSearchBtn = $("mobileSearchBtn");
     if (mobileSearchBtn) mobileSearchBtn.style.display = STATE.course ? "" : "none";
     if (!STATE.course) closeMobileSearch(false);
     const search = $("globalSearchInput");
-    if (search && m) search.placeholder = m.searchPlaceholder || "搜索定理 / 真题 / 概念...";
+    if (search) {
+      const zh = m?.searchPlaceholderZh || m?.searchPlaceholder?.split(/\s*\(e\.g\./i)[0] || "搜索课程内容…";
+      const en = m?.searchPlaceholderEn || "Search this course…";
+      search.placeholder = uiText(zh, en, `${zh} · ${en}`);
+    }
     syncSearchClearBtn();
 
     const sw = $("courseSwitcher");
     if (sw) {
-      sw.innerHTML =
-        `<option value="">全部课程 · All Courses</option>` +
-        Hub.list()
-          .map((r) => {
-            const meta = r.manifest.meta || {};
-            const glyph = stripLeadingEmoji(meta.icon || "");
-            const label = meta.code || meta.titleZh || r.id;
-            return `<option value="${escapeHtml(r.id)}" ${r.id === STATE.courseId ? "selected" : ""}>${glyph ? escapeHtml(glyph) + " " : ""}${escapeHtml(label)}</option>`;
-          })
-          .join("");
+      sw.innerHTML = courseOptions(Hub.list());
       sw.value = STATE.courseId || "";
     }
 
     renderSidebar();
+    applyLang();
     updateProgressUI();
     renderHeaderExtensions();
   }
@@ -894,18 +968,18 @@
                 <span class="course-card-icon">${renderMetaIcon(meta.icon, "book", 18)}</span>
                 <span class="card-badges-row">
                   ${meta.code ? `<span class="q-badge source">${escapeHtml(meta.code)}</span>` : ""}
-                  ${m.status === "draft" ? `<span class="status-badge draft">建设中 Draft</span>` : `<span class="status-badge active">可学习 Ready</span>`}
+                  ${m.status === "draft" ? `<span class="status-badge draft">${uiText("建设中", "Draft")}</span>` : `<span class="status-badge active">${uiText("可学习", "Ready")}</span>`}
                 </span>
               </div>
-              <h3 class="card-heading">${sanitizeInlineHtml(meta.titleZh || r.id)}</h3>
-              <p class="en-block-secondary card-title-en">${sanitizeInlineHtml(meta.titleEn || "")}</p>
+              <h3 class="card-heading">${sanitizeInlineHtml(uiText(meta.titleZh || r.id, meta.titleEn || r.id, meta.titleZh || r.id))}</h3>
+              <p class="card-title-en bilingual-only">${sanitizeInlineHtml(meta.titleEn || "")}</p>
               <p class="zh-block card-desc-zh">${sanitizeInlineHtml(meta.descZh || "")}</p>
               <p class="en-block-secondary card-desc-en">${sanitizeInlineHtml(meta.descEn || "")}</p>
               <div class="card-tags-row">${tags}</div>
             </div>
             <div class="card-footer-row">
-              <span class="card-meta-line">${iconSvg("book", 14)} <span class="tabular-nums">${(m.chapters || []).length}</span> 章 <span class="course-attribution">${meta.lecturer ? `<span class="meta-sep">·</span> ${iconSvg("user", 14)} ${escapeHtml(meta.lecturer)}` : ""} ${meta.term ? `<span class="meta-sep">·</span> ${escapeHtml(meta.term)}` : ""}</span></span>
-              <span class="card-mastered-link">已掌握 <span class="tabular-nums">${mastered}</span> 题 ${iconSvg("arrowRight", 14)}</span>
+              <span class="card-meta-line">${iconSvg("book", 14)} <span class="tabular-nums">${(m.chapters || []).length}</span> ${uiText("章", "chapters", "章")} <span class="course-attribution">${meta.lecturer ? `<span class="meta-sep">·</span> ${iconSvg("user", 14)} ${escapeHtml(meta.lecturer)}` : ""} ${meta.term ? `<span class="meta-sep">·</span> ${escapeHtml(meta.term)}` : ""}</span></span>
+              <span class="card-mastered-link">${uiText("已掌握", "Mastered", "已掌握")} <span class="tabular-nums">${mastered}</span> ${iconSvg("arrowRight", 14)}</span>
             </div>
           </a>`;
       })
@@ -917,34 +991,35 @@
       <div class="study-summary-panel hero-banner hero-split" id="hub-details">
         <div class="hero-split-main">
           <div class="hero-badge-row">
-            <span class="hero-tag tabular-nums">${courses.length} 门课程 · ${courses.length} Course${courses.length === 1 ? "" : "s"}</span>
-            <span class="hero-tag exam-weight">中英对照 · 讲义精讲 · 真题题库 · 交互实验室</span>
+            <span class="hero-tag tabular-nums">${uiText(`${courses.length} 门课程`, `${courses.length} courses`)}</span>
+            <span class="hero-tag exam-weight">${uiText("中英对照 · 讲义精讲 · 真题题库 · 交互实验室", "Lecture notes, past papers and labs", "中英对照 · 讲义精讲 · 真题题库 · 交互实验室")}</span>
           </div>
-          <h2>${sanitizeInlineHtml(site.titleZh || "课程中心")} · <span class="hero-title-en">${sanitizeInlineHtml(site.titleEn || "Course Hub")}</span></h2>
-          <p class="hero-sub">${sanitizeInlineHtml(site.subtitle || "")}</p>
+          <h2>${sanitizeInlineHtml(uiText(site.titleZh || "课程中心", site.titleEn || "Course Hub"))}</h2>
+          <p class="hero-sub">${sanitizeInlineHtml(uiText("讲义精讲 · 真题题库 · 交互实验室", "Lecture notes, past papers and interactive labs", site.subtitle || ""))}</p>
         </div>
         <div class="hero-split-rail">
           <div class="takeaways-box">
-            <div class="takeaways-title">${iconSvg("compass", 15)} 学习导航 · Hub Overview</div>
+            <div class="takeaways-title">${iconSvg("compass", 15)} ${uiText("学习导航", "Hub overview")}</div>
             <div class="takeaways-grid">
-              <div class="takeaway-item"><div><strong class="tabular-nums">${activeCount} / ${courses.length} 门就绪课程：</strong>覆盖 <span class="tabular-nums">${totalChapters}</span> 个系统化精讲章节。</div></div>
-              <div class="takeaway-item"><div><strong>双语逐段对照：</strong>英文原版讲义术语与中文推导直觉并排呈现。</div></div>
-              <div class="takeaway-item"><div><strong>离线本地存储：</strong>题库掌握进度与笔记保留在当前浏览器本地。</div></div>
+              <div class="takeaway-item"><div>${uiText(`${activeCount} / ${courses.length} 门课程已就绪，共 ${totalChapters} 章。`, `${activeCount} of ${courses.length} courses are ready, with ${totalChapters} chapters.`, `${activeCount} / ${courses.length} 门课程已就绪，共 ${totalChapters} 章。`)}</div></div>
+              <div class="takeaway-item"><div>${uiText("英文讲义术语与中文推导并排呈现。", "Read English lecture terminology alongside Chinese explanations.", "英文讲义术语与中文推导并排呈现。")}</div></div>
+              <div class="takeaway-item"><div>${uiText("题库掌握进度与笔记保存在当前浏览器。", "Your browser saves practice progress and notes locally.", "题库掌握进度与笔记保存在当前浏览器。")}</div></div>
             </div>
           </div>
         </div>
       </div>
 
-      <h3 class="section-heading-row desktop-list-heading">${iconSvg("book", 18)} <span>选择课程 · Choose a Course</span></h3>
+      <h3 class="section-heading-row desktop-list-heading">${iconSvg("book", 18)} <span>${uiText("选择课程", "Choose a course")}</span></h3>
       <div class="chapter-grid hub-course-grid">
         ${cards}
         <div class="chapter-overview-card add-course-card" style="cursor:default;">
           <div>
             <div class="course-card-icon">${iconSvg("plus", 20)}</div>
-            <h3 class="card-heading" style="margin:10px 0 6px;">添加新课程 · Add a Course</h3>
+            <h3 class="card-heading" style="margin:10px 0 6px;">${uiText("添加新课程", "Add a Course")}</h3>
             <p class="zh-block card-desc-zh">在项目根目录运行脚手架命令，自动生成课程骨架并登记到 <code>courses/registry.js</code>：</p>
             <pre class="code-snippet">python tools/new_course.py c-lang "C 语言程序设计" "C Programming"</pre>
             <p class="zh-block card-desc-zh">然后按 <code>docs/ADDING_A_COURSE.md</code> 填写章节内容，并运行 <code>python tools/validate.py</code> 校验。</p>
+            <p class="en-block-secondary card-desc-en">Run the scaffold command in the project directory, add chapters using <code>docs/ADDING_A_COURSE.md</code>, then run <code>python tools/validate.py</code>.</p>
           </div>
         </div>
       </div>
@@ -977,8 +1052,8 @@
             <a class="chapter-overview-card" href="${buildHash(STATE.courseId, key)}">
               <div>
                 <span class="q-badge source">${renderMetaIcon(def.icon, "book", 14)} ${key}</span>
-                <h3 class="card-heading" style="margin:8px 0 4px;">${def.navZh || key}</h3>
-                <p class="en-block-secondary card-title-en">${def.navEn || ""}</p>
+                <h3 class="card-heading" style="margin:8px 0 4px;">${readingLabel(def.navZh || key, def.navEn || key, def.navZh || key)}</h3>
+                <p class="card-title-en bilingual-only">${def.navEn || ""}</p>
               </div>
               <div class="card-footer-row card-footer-muted">${iconSvg("construct", 14)} 内容建设中 · Coming soon</div>
             </a>`;
@@ -994,8 +1069,8 @@
                 <span class="q-badge source">${ch.number || key}</span>
                 <span class="exam-weight-text">${ch.examWeight || ""}</span>
               </div>
-              <h3 class="card-heading">${sanitizeInlineHtml(ch.titleZh || def.navZh)}</h3>
-              <p class="en-block-secondary card-title-en">${sanitizeInlineHtml(ch.titleEn || def.navEn || "")}</p>
+              <h3 class="card-heading">${readingLabel(ch.titleZh || def.navZh, ch.titleEn || def.navEn, ch.titleZh || def.navZh)}</h3>
+              <p class="card-title-en bilingual-only">${sanitizeInlineHtml(ch.titleEn || def.navEn || "")}</p>
               <p class="zh-block card-desc-zh">${sanitizeInlineHtml(ch.subtitleZh || "")}</p>
               <p class="en-block-secondary card-desc-en">${sanitizeInlineHtml(ch.subtitleEn || "")}</p>
             </div>
@@ -1021,12 +1096,12 @@
             ${(ov.tags || []).map((t) => `<span class="hero-tag">${t}</span>`).join("")}
             ${ov.weightTag ? `<span class="hero-tag exam-weight">${ov.weightTag}</span>` : ""}
           </div>
-          <h2>${sanitizeInlineHtml(ov.title || `${m.meta.titleZh} · ${m.meta.titleEn || ""}`)}</h2>
-          <p class="hero-sub">${sanitizeInlineHtml(ov.intro || m.meta.descZh || "")}</p>
+          <h2>${readingLabel(m.meta.titleZh || m.id, m.meta.titleEn || m.id, ov.title || `${m.meta.titleZh} · ${m.meta.titleEn || ""}`)}</h2>
+          <p class="hero-sub">${readingLabel(m.meta.descZh || "", m.meta.descEn || "", ov.intro || m.meta.descZh || "")}</p>
         </div>
         <div class="hero-split-rail">
           <div class="takeaways-box">
-            <div class="takeaways-title">${iconSvg("chart", 15)} 学习资源与进度 · Course Statistics</div>
+            <div class="takeaways-title">${iconSvg("chart", 15)} ${readingLabel("学习资源与进度", "Course Statistics")}</div>
             <div class="takeaways-grid">
               <div class="takeaway-item"><div><strong class="tabular-nums">${chapterDefs().length} 章 / ${totalSections} 节精讲：</strong>概念直觉图解 + 定义定理 + 可展开的逐步证明。</div></div>
               <div class="takeaway-item"><div><strong class="tabular-nums">${totalExercises} 道讲义例题与留白全解：</strong>讲义中只给题目未给解答的例题与练习，全部提供中英双语推导。</div></div>
@@ -1048,7 +1123,7 @@
       }
 
       </div>
-      <h3 class="section-heading-row desktop-list-heading">${iconSvg("book", 18)} <span>章节导航与学习进度 · Chapters</span></h3>
+      <h3 class="section-heading-row desktop-list-heading">${iconSvg("book", 18)} <span>${readingLabel("章节导航与学习进度", "Chapters")}</span></h3>
       <div class="chapter-grid">${chapterCardsHtml}</div>
     `;
   }
@@ -1181,7 +1256,7 @@
         ${
           c.noteEn || c.noteZh
             ? `<div class="concept-note-box">
-                <div class="concept-note-title">${iconSvg("pin", 15)} 助学精要与易错提示 · Key Insight &amp; Exam Tip</div>
+                <div class="concept-note-title">${iconSvg("pin", 15)} ${readingLabel("助学精要与易错提示", "Key Insight & Exam Tip")}</div>
                 ${bilingualBlock(c.noteEn, c.noteZh)}
               </div>`
             : ""
@@ -1195,7 +1270,7 @@
                   <span class="toggle-btn-label">展开完整证明与逐步拆解 (Show Step-by-Step Proof)</span>
                 </button>
                 <div class="proof-box" id="${proofId}">
-                  <div class="proof-box-title">${iconSvg("ruler", 15)} 严谨证明与跳步补全 · Rigorous Proof &amp; Step-by-Step Commentary</div>
+                  <div class="proof-box-title">${iconSvg("ruler", 15)} ${readingLabel("严谨证明与跳步补全", "Rigorous Proof & Step-by-Step Commentary")}</div>
                   ${bilingualBlock(c.proofEn, c.proofZh)}
                 </div>
               </div>`
@@ -1342,20 +1417,20 @@
 
     if (STATE.currentChapterTab === "concepts") {
       const sections = ch.sections || [];
-      const pillsHtml = (ch.sections || []).map((s) => `<a class="section-pill" href="javascript:void(0)" onclick="document.getElementById('sec-${s.id}')?.scrollIntoView({behavior:'smooth'})">${sanitizeInlineHtml(s.titleZh)}</a>`).join("");
+      const pillsHtml = (ch.sections || []).map((s) => `<a class="section-pill" href="javascript:void(0)" onclick="document.getElementById('sec-${s.id}')?.scrollIntoView({behavior:'smooth'})">${readingLabel(s.titleZh, s.titleEn, s.titleZh)}</a>`).join("");
       const sectionsHtml = (ch.sections || [])
         .map((s, sIdx) => {
           const conceptsHtml = (s.concepts || []).map((c, cIdx) => renderConceptCard(c, `${sIdx}-${cIdx}`, chKey)).join("");
           return `
             <div class="section-block" id="sec-${s.id}">
               <div class="section-header">
-                <h3>${sanitizeInlineHtml(s.titleZh)}</h3>
-                <span class="section-title-en">${sanitizeInlineHtml(s.titleEn)}</span>
+                <h3>${readingLabel(s.titleZh, s.titleEn, s.titleZh)}</h3>
+                <span class="section-title-en bilingual-only">${sanitizeInlineHtml(s.titleEn)}</span>
               </div>
               ${
                 s.intuition
                   ? `<div class="intuition-card">
-                      <div class="intuition-header">${iconSvg("bulb", 16)} 比讲义原文更好懂的直觉突破 · Intuitive Breakdown &amp; Mental Model</div>
+                      <div class="intuition-header">${iconSvg("bulb", 16)} ${readingLabel("比讲义原文更好懂的直觉突破", "Intuitive Breakdown & Mental Model")}</div>
                       ${bilingualBlock(s.intuition.en, s.intuition.zh)}
                     </div>`
                   : ""
@@ -1411,21 +1486,21 @@
     }
 
     const tabBtn = (id, iconName, label, shortZh, shortEn, badge) =>
-      `<button type="button" class="chapter-tab-btn ${STATE.currentChapterTab === id ? "active" : ""}" aria-pressed="${STATE.currentChapterTab === id}" aria-controls="chapterTabContent" onclick="window.APP.setChapterTab('${id}')">${iconSvg(iconName, 15)} <span class="tab-long-label">${label}</span><span class="tab-short-label">${compactLabel(shortZh, shortEn)}</span> <span class="tab-count-badge">${badge}</span></button>`;
+      `<button type="button" class="chapter-tab-btn ${STATE.currentChapterTab === id ? "active" : ""}" aria-pressed="${STATE.currentChapterTab === id}" aria-controls="chapterTabContent" onclick="window.APP.setChapterTab('${id}')">${iconSvg(iconName, 15)} <span class="tab-long-label">${readingLabel(label, shortEn, label)}</span><span class="tab-short-label">${compactLabel(shortZh, shortEn)}</span> <span class="tab-count-badge">${readingLabel(badge === "Live" ? "互动" : badge, badge === "Live" ? "Live" : badge.split(" ")[0], badge)}</span></button>`;
 
     const railHtml = `<div class="takeaways-box">
-          <div class="takeaways-title">${iconSvg("chart", 15)} 本章内容结构 · Chapter Structure</div>
+          <div class="takeaways-title">${iconSvg("chart", 15)} ${readingLabel("本章内容结构", "Chapter Structure")}</div>
           <div class="takeaways-grid">
-            <div class="takeaway-item"><div><strong class="tabular-nums">${secCount} 节精讲：</strong>核心定义、定理与逐步推导。</div></div>
-            <div class="takeaway-item"><div><strong class="tabular-nums">${exCount} 道讲义例题：</strong>课堂留白与推导补全。</div></div>
-            <div class="takeaway-item"><div><strong class="tabular-nums">${doneCount}/${qCount} 强化练习：</strong>已掌握题目进度本地自动保存。</div></div>
+            <div class="takeaway-item"><div>${readingLabel(`${secCount} 节精讲，含定义、定理与逐步推导。`, `${secCount} sections with definitions, theorems and derivations.`, `${secCount} 节精讲，含定义、定理与逐步推导。`)}</div></div>
+            <div class="takeaway-item"><div>${readingLabel(`${exCount} 道讲义例题与完整推导。`, `${exCount} lecture examples with worked solutions.`, `${exCount} 道讲义例题与完整推导。`)}</div></div>
+            <div class="takeaway-item"><div>${readingLabel(`已掌握 ${doneCount}/${qCount} 道强化练习。`, `${doneCount} of ${qCount} practice questions mastered.`, `已掌握 ${doneCount}/${qCount} 道强化练习。`)}</div></div>
           </div>
         </div>`;
 
     const takeawaysFullHtml = takeawaysHtml
       ? `<div class="hero-split-full">
           <div class="takeaways-box">
-            <div class="takeaways-title">${iconSvg("bolt", 15)} 本章核心考点速览 · Key Chapter Takeaways</div>
+            <div class="takeaways-title">${iconSvg("bolt", 15)} ${readingLabel("本章核心考点速览", "Key Chapter Takeaways")}</div>
             <div class="takeaways-grid">${takeawaysHtml}</div>
           </div>
         </div>`
@@ -1440,19 +1515,19 @@
         ${
           prevCh
             ? `<button type="button" class="chapter-pager-btn prev" onclick="window.APP.navigate('${escapeHtml(prevCh.key)}')">
-                <span class="pager-dir">${iconSvg("arrowLeft", 15)} 上一章 · Previous</span>
-                <span class="pager-name">${sanitizeInlineHtml(prevCh.navZh || prevCh.key)}</span>
+                <span class="pager-dir">${iconSvg("arrowLeft", 15)} ${readingLabel("上一章", "Previous")}</span>
+                <span class="pager-name">${readingLabel(prevCh.navZh || prevCh.key, prevCh.navEn || prevCh.key, prevCh.navZh || prevCh.key)}</span>
               </button>`
             : `<button type="button" class="chapter-pager-btn prev" onclick="window.APP.navigate('overview')">
-                <span class="pager-dir">${iconSvg("arrowLeft", 15)} 返回总览 · Overview</span>
+                <span class="pager-dir">${iconSvg("arrowLeft", 15)} ${readingLabel("返回总览", "Overview")}</span>
                 <span class="pager-name">${navLabel("overviewZh", "课程总览与考情雷达")}</span>
               </button>`
         }
         ${
           nextCh
             ? `<button type="button" class="chapter-pager-btn next" onclick="window.APP.navigate('${escapeHtml(nextCh.key)}')">
-                <span class="pager-dir">下一章 · Next ${iconSvg("arrowRight", 15)}</span>
-                <span class="pager-name">${sanitizeInlineHtml(nextCh.navZh || nextCh.key)}</span>
+                <span class="pager-dir">${readingLabel("下一章", "Next")} ${iconSvg("arrowRight", 15)}</span>
+                <span class="pager-name">${readingLabel(nextCh.navZh || nextCh.key, nextCh.navEn || nextCh.key, nextCh.navZh || nextCh.key)}</span>
               </button>`
             : `<button type="button" class="chapter-pager-btn next" onclick="window.APP.navigate('${pastExams() ? "past-exams" : "practice"}')">
                 <span class="pager-dir">${pastExams() ? "历年真题 · Past Exams" : "强化题库 · Practice"} ${iconSvg("arrowRight", 15)}</span>
@@ -1468,11 +1543,11 @@
       <div class="study-summary-panel hero-banner hero-split" id="chapter-details">
         <div class="hero-split-main">
           <div class="hero-badge-row">
-            <span class="hero-tag">${ch.number || def.navEn || chKey}</span>
+            <span class="hero-tag">${readingLabel(`第 ${chIdx + 1} 章`, ch.number || def.navEn || chKey, ch.number || def.navEn || chKey)}</span>
             ${ch.examWeight ? `<span class="hero-tag exam-weight">${ch.examWeight}</span>` : ""}
           </div>
-          <h2>${sanitizeInlineHtml(ch.titleZh)} · <span class="hero-title-en">${sanitizeInlineHtml(ch.titleEn || "")}</span></h2>
-          <p class="hero-sub">${sanitizeInlineHtml(ch.subtitleZh || "")} <span class="en-block-secondary">${ch.subtitleEn ? `(${sanitizeInlineHtml(ch.subtitleEn)})` : ""}</span></p>
+          <h2>${readingLabel(ch.titleZh, ch.titleEn || ch.titleZh)}</h2>
+          <p class="hero-sub">${readingLabel(ch.subtitleZh || "", ch.subtitleEn || "")}</p>
         </div>
         <div class="hero-split-rail">
           ${railHtml}
@@ -1707,8 +1782,8 @@
 
     return `
       <div class="filter-bar search-results-bar">
-        <div class="search-results-summary">${iconSvg("search", 15)} 搜索关键词 <strong>"${escapeHtml(query)}"</strong> 共找到 <strong class="tabular-nums">${results.length}</strong> 条匹配内容（含讲义概念、章节题库与历年真题/考官反馈）</div>
-        <button type="button" class="action-btn" onclick="window.APP.clearSearch()">清除搜索 Clear Search</button>
+        <div class="search-results-summary" role="status">${iconSvg("search", 15)} <strong>“${escapeHtml(query)}”</strong> · ${uiText(`${results.length} 条结果`, `${results.length} results`)}${results.length > 40 ? ` (${uiText("显示前 40 条", "showing first 40")})` : ""}</div>
+        <button type="button" class="action-btn" onclick="window.APP.clearSearch()">${uiText("清除搜索", "Clear search")}</button>
       </div>
       ${
         results.length
@@ -1749,7 +1824,7 @@
                 return renderPracticeCard(r.item, r.chapterKey, r.lectureId);
               })
               .join("")
-          : emptyState("未找到匹配内容 · No Matching Results", "请尝试更短的关键词、英文术语或章节编号。")
+          : emptyState(uiText("未找到匹配内容", "No matching results"), uiText("请尝试更短的关键词或其他术语。", "Try a shorter keyword or another term."))
       }
     `;
   }
@@ -1757,11 +1832,17 @@
   function wrapScrollableTables(container) {
     if (!container || typeof container.querySelectorAll !== "function") return;
     container.querySelectorAll("table").forEach((tbl) => {
-      if (tbl.closest(".table-scroll-wrap, .lab-output")) return;
-      const wrap = document.createElement("div");
-      wrap.className = "table-scroll-wrap";
-      tbl.parentNode.insertBefore(wrap, tbl);
-      wrap.appendChild(tbl);
+      if (tbl.closest(".katex, .table-scroll-wrap")) return;
+      let wrap = tbl.parentElement;
+      if (!wrap || !["auto", "scroll"].includes(wrap.style.overflowX)) {
+        wrap = document.createElement("div");
+        tbl.parentNode.insertBefore(wrap, tbl);
+        wrap.appendChild(tbl);
+      }
+      wrap.classList.add("table-scroll-wrap");
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "region");
+      wrap.setAttribute("aria-label", uiText("可横向滚动的表格", "Scrollable table"));
     });
   }
 
@@ -1838,6 +1919,7 @@
       Hub.events.emit("chapter:viewed", { courseId: STATE.courseId, chapterKey: view,
         conceptIds: STATE.currentChapterTab === "concepts" ? conceptIds : [] });
     }
+    if (view === "labs" || STATE.currentChapterTab === "lab") wrapScrollableTables(main);
     main.querySelectorAll(".lab-card").forEach(emitLab);
     main.querySelectorAll(".solution-box.open[data-kind]").forEach(box => emitSolution(box, true, true));
 
@@ -1860,28 +1942,31 @@
   window.APP = {
     navigate(view, tab) {
       if (tab) STATE.currentChapterTab = tab;
-      closeMobileDrawer(false);
+      closeMobileDrawer(true);
       const h = buildHash(STATE.courseId, view);
       if (location.hash === h) route();
       else location.hash = h;
     },
     openCourse(courseId) {
-      closeMobileDrawer(false);
+      closeMobileDrawer(true);
       location.hash = buildHash(courseId || null, "overview");
     },
     goHome() {
-      closeMobileDrawer(false);
+      closeMobileDrawer(true);
       location.hash = "#/";
     },
     clearSearch() {
+      cancelSearch();
       const input = $("globalSearchInput");
       if (input) input.value = "";
-      closeMobileSearch(false);
+      const wasMobile = $("appHeader")?.classList.contains("mobile-search-open");
+      closeMobileSearch(true);
       syncSearchClearBtn();
       render();
+      if (!wasMobile) (isMobileViewport() ? $("mobileSearchBtn") : input)?.focus({ preventScroll: true });
     },
     openDrawer: openMobileDrawer,
-    closeDrawer: () => closeMobileDrawer(false),
+    closeDrawer: () => closeMobileDrawer(true),
     toggleSummary(btn) {
       const id = btn.getAttribute("aria-controls");
       if (expandedSummaries.has(id)) expandedSummaries.delete(id);
@@ -1963,33 +2048,56 @@
     const btn = $("themeToggleBtn");
     const themeColor = STATE.theme === "dark" ? "#141414" : "#f7f8fa";
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", themeColor));
-    if (STATE.theme === "dark") {
-      document.documentElement.setAttribute("data-theme", "dark");
-      if (btn) {
-        btn.setAttribute("aria-label", "切换为浅色主题 / Switch to Light Mode");
-      }
-    } else {
-      document.documentElement.removeAttribute("data-theme");
-      if (btn) {
-        btn.setAttribute("aria-label", "切换为深色主题 / Switch to Dark Mode");
-      }
+    if (STATE.theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    else document.documentElement.removeAttribute("data-theme");
+    if (btn) {
+      btn.title = STATE.theme === "dark" ? uiText("切换为浅色主题", "Switch to light theme") : uiText("切换为深色主题", "Switch to dark theme");
+      btn.setAttribute("aria-label", btn.title);
     }
   }
 
   function applyLang() {
+    document.documentElement.lang = STATE.langMode === "en" ? "en" : "zh-CN";
     document.body.classList.remove("lang-bilingual", "lang-zh", "lang-en");
     document.body.classList.add(`lang-${STATE.langMode}`);
-    document.querySelectorAll(".lang-btn").forEach((b) => b.classList.toggle("active", b.dataset.lang === STATE.langMode));
+    const labels = {
+      bilingual: uiText("中英对照", "Bilingual", "中英"),
+      zh: uiText("中文", "Chinese", "中文"),
+      en: uiText("英文", "English", "English")
+    };
+    document.querySelectorAll(".lang-switcher").forEach(group => {
+      group.title = uiText("阅读语言", "Reading language");
+      group.setAttribute("aria-label", group.title);
+    });
+    document.querySelectorAll(".lang-btn").forEach(b => {
+      const active = b.dataset.lang === STATE.langMode;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+      b.textContent = labels[b.dataset.lang];
+    });
   }
 
   function setLangMode(lang) {
-    if (!lang) return;
+    if (!lang || lang === STATE.langMode) return;
+    const drawerWasOpen = $("appSidebar")?.classList.contains("open");
     STATE.langMode = lang;
-    Hub.storage.set("lang", STATE.langMode);
-    applyLang();
+    Hub.storage.set("lang", lang);
+    renderShell();
+    applyTheme();
+    if (drawerWasOpen) document.querySelector(`.mobile-lang-switcher [data-lang="${lang}"]`)?.focus({ preventScroll: true });
     document.querySelectorAll(".mobile-select-field option[data-en]").forEach(option => {
       option.textContent = lang === "en" ? option.dataset.en : option.dataset.zh;
     });
+    $("mainContent")?.querySelectorAll(".table-scroll-wrap").forEach(wrap => wrap.setAttribute("aria-label", uiText("可横向滚动的表格", "Scrollable table")));
+    $("mainContent")?.querySelectorAll("[data-reading-zh]").forEach(label => {
+      const { readingZh, readingEn, readingBoth } = label.dataset;
+      const text = uiText(readingZh, readingEn, readingBoth);
+      label.innerHTML = sanitizeInlineHtml(text);
+      if (text.includes("$") || text.includes("\\(")) renderMathInContainer(label);
+    });
+    if (($("globalSearchInput")?.value || "").trim().length >= 2) runSearch();
+    else if (!STATE.course && $("mainContent")?.querySelector(".hub-course-grid")) render();
+    window.dispatchEvent(new Event("coursehub:languagechange"));
   }
 
   async function boot() {
@@ -2005,12 +2113,13 @@
       applyTheme();
     });
     $("mobileMenuBtn")?.addEventListener("click", toggleMobileDrawer);
-    $("sidebarBackdrop")?.addEventListener("click", () => closeMobileDrawer(false));
+    $("sidebarBackdrop")?.addEventListener("click", () => closeMobileDrawer(true));
     $("mobileSearchBtn")?.addEventListener("click", toggleMobileSearch);
     $("searchClearBtn")?.addEventListener("click", () => {
       const input = $("globalSearchInput");
       if (input && input.value.length > 0) {
         input.value = "";
+        cancelSearch();
         syncSearchClearBtn();
         render();
         input.focus();
@@ -2018,10 +2127,17 @@
         closeMobileSearch(true);
       }
     });
-    $("globalSearchInput")?.addEventListener("input", () => {
+    const search = $("globalSearchInput");
+    search?.addEventListener("input", event => {
       syncSearchClearBtn();
-      render();
-      if (isMobileViewport()) window.scrollTo({ top: 0, behavior: "instant" });
+      cancelSearch();
+      if (!event.isComposing) searchTimer = setTimeout(runSearch, 160);
+    });
+    search?.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        runSearch();
+      }
     });
     $("courseSwitcher")?.addEventListener("change", (e) => window.APP.openCourse(e.target.value));
     for (const type of ["click", "change", "input"]) {
@@ -2048,12 +2164,6 @@
       $(select.id)?.focus({ preventScroll: true });
     });
     $("progressPill")?.addEventListener("click", () => window.APP.navigate("practice"));
-    $("progressPill")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        window.APP.navigate("practice");
-      }
-    });
     $("appSidebar")?.addEventListener("click", (e) => {
       if (e.target.closest("[data-drawer-close]")) {
         closeMobileDrawer(true);
@@ -2065,32 +2175,52 @@
         return;
       }
       if (e.target.closest("[data-mobile-progress]")) {
-        closeMobileDrawer(false);
         window.APP.navigate("practice");
         return;
       }
       const btn = e.target.closest(".nav-item");
       if (!btn) return;
-      closeMobileDrawer(false);
       if (btn.hasAttribute("data-course")) window.APP.openCourse(btn.getAttribute("data-course"));
       else window.APP.navigate(btn.dataset.target);
     });
     $("appSidebar")?.addEventListener("change", (e) => {
       const sw = e.target.closest(".mobile-course-switcher");
       if (!sw) return;
-      closeMobileDrawer(false);
       window.APP.openCourse(sw.value);
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      const sb = $("appSidebar");
-      if (sb && sb.classList.contains("open")) {
-        closeMobileDrawer(true);
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      const drawerOpen = $("appSidebar")?.classList.contains("open");
+      const inDialog = e.target.closest?.('[role="dialog"], dialog[open]');
+      if (drawerOpen && e.key === "Tab") {
+        const controls = $("appSidebar").querySelectorAll('button:not(:disabled), select:not(:disabled), a[href]');
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (e.shiftKey && document.activeElement === first || !e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
         return;
       }
-      const hdr = $("appHeader");
-      if (hdr && hdr.classList.contains("mobile-search-open")) {
-        closeMobileSearch(true);
+      if (e.key === "/" && STATE.course && !drawerOpen && !inDialog &&
+          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+          !e.target.isContentEditable && !e.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) {
+        e.preventDefault();
+        searchOpener = document.activeElement;
+        if (isMobileViewport()) openMobileSearch();
+        else search?.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key !== "Escape") return;
+      if (drawerOpen) {
+        e.preventDefault();
+        closeMobileDrawer(true);
+      } else if (!inDialog && ($("appHeader").classList.contains("mobile-search-open") || search === document.activeElement)) {
+        e.preventDefault();
+        window.APP.clearSearch();
+        if (searchOpener?.isConnected && searchOpener !== document.body) searchOpener.focus({ preventScroll: true });
+        else if (!isMobileViewport()) $("mainContent")?.focus({ preventScroll: true });
+        searchOpener = null;
       }
     });
     window.addEventListener("resize", () => {
@@ -2099,9 +2229,8 @@
         closeMobileSearch(false);
       }
     });
-    window.addEventListener("hashchange", route);
-
     await Hub.loadRegistry();
+    window.addEventListener("hashchange", route);
 
     // First visit without a hash: resume the last course (or the only course).
     if (!location.hash || location.hash === "#") {

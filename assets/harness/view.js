@@ -469,8 +469,8 @@
     return mergeConsecutiveUsers(result);
   }
 
-  function resolvePracticeConclusion(tc, msgIdx, msgs) {
-    const args = (tc && tc.arguments && typeof tc.arguments === "object" ? tc.arguments : {}) || {};
+  function resolvePracticeConclusion(tc, msgIdx, msgs, rejectedIds) {
+    const args = parseToolArguments(tc && tc.arguments);
     let solution = typeof args.solution === "string" && args.solution.trim() ? args.solution.trim() : "";
 
     if (!solution) {
@@ -493,42 +493,17 @@
         }
       }
 
-      if (problemToolCallId) {
-        for (let k = msgIdx - 1; k >= 0; k--) {
-          const pm = msgs[k];
-          if (pm && pm.role === "assistant" && Array.isArray(pm.toolCalls)) {
-            const hit = pm.toolCalls.find(function (p) {
-              return p && p.id === problemToolCallId && p.name === "lh_pose_problem";
-            });
-            if (hit && hit.arguments && typeof hit.arguments.solution === "string" && hit.arguments.solution.trim()) {
-              solution = hit.arguments.solution.trim();
-              break;
-            }
-          }
-        }
-      }
-
-      // 2. Fallback: latest preceding lh_pose_problem before msgIdx
-      if (!solution) {
-        for (let k = msgIdx - 1; k >= 0; k--) {
-          const pm = msgs[k];
-          if (pm && pm.role === "assistant" && Array.isArray(pm.toolCalls)) {
-            for (let j = pm.toolCalls.length - 1; j >= 0; j--) {
-              const ptc = pm.toolCalls[j];
-              if (
-                ptc &&
-                ptc.name === "lh_pose_problem" &&
-                ptc.arguments &&
-                typeof ptc.arguments.solution === "string" &&
-                ptc.arguments.solution.trim()
-              ) {
-                solution = ptc.arguments.solution.trim();
-                break;
-              }
-            }
-            if (solution) break;
-          }
-        }
+      // Older chats can lack a problem link. Use their nearest problem, even
+      // if it has no saved solution, so another exercise's answer stays separate.
+      for (let k = msgIdx - 1; k >= 0; k--) {
+        const pm = msgs[k];
+        if (pm?.role !== "assistant" || !Array.isArray(pm.toolCalls)) continue;
+        const problem = pm.toolCalls.slice().reverse().find(p => p?.name === "lh_pose_problem" &&
+          (!problemToolCallId || p.id === problemToolCallId) && !rejectedIds.has(p.id));
+        if (!problem) continue;
+        const saved = parseToolArguments(problem.arguments).solution;
+        if (typeof saved === "string") solution = saved.trim();
+        break;
       }
     }
 
@@ -717,6 +692,47 @@
 
     function flushGroup() {
       if (currentGroup) {
+        const gSteps = currentGroup.steps;
+        const groupIsLive = Boolean(
+          liveState &&
+          liveState.isRunning &&
+          latestAssistantId &&
+          gSteps.some(function (x) { return x && x.id === latestAssistantId; })
+        );
+        for (let s = 0; s < gSteps.length; s++) {
+          const st = gSteps[s];
+          const hasAcceptedVisible = Boolean(
+            st.posedQuestion || st.cards.length > 0 || st.verifyCards.length > 0
+          );
+          st.isRejectedAttempt = Boolean(
+            !st.isStreaming && !st.aborted && !hasAcceptedVisible && st.rejectedTools.length > 0
+          );
+          st.isLookupOnly = Boolean(
+            !st.isStreaming &&
+            !st.aborted &&
+            !hasAcceptedVisible &&
+            !String(st.content || "").trim() &&
+            st.rejectedTools.length === 0 &&
+            st.toolCalls.length > 0 &&
+            st.toolCalls.every(function (tc) { return tc && tc.name === "lh_lookup_course"; })
+          );
+        }
+        for (let s = 0; s < gSteps.length; s++) {
+          const st = gSteps[s];
+          let hasLaterPrimary = false;
+          for (let k = s + 1; k < gSteps.length; k++) {
+            const later = gSteps[k];
+            if (!later.isRejectedAttempt && !later.isLookupOnly && !later.failed) {
+              hasLaterPrimary = true;
+              break;
+            }
+          }
+          st.superseded = Boolean(
+            !st.sideCount &&
+            (st.isRejectedAttempt || st.isLookupOnly || st.failed) &&
+            (hasLaterPrimary || (groupIsLive && (st.isRejectedAttempt || st.isLookupOnly)))
+          );
+        }
         items.push(currentGroup);
         currentGroup = null;
       }
@@ -848,8 +864,8 @@
         const stepIndex = currentGroup.steps.length;
         const reasoning = typeof m.reasoning === "string" ? m.reasoning.trim() : "";
         const content = typeof m.content === "string" ? m.content : "";
-        const isStreaming = streamingSet.has(m.id);
         const tcs = Array.isArray(m.toolCalls) ? m.toolCalls : [];
+        const isStreaming = streamingSet.has(m.id) && i === msgs.length - 1 && tcs.length === 0;
 
         const sideThreadKey = chat.id ? "chat:" + chat.id + ":" + m.id : "";
         const sideThread =
@@ -885,10 +901,10 @@
             planBlock = chat.plan;
             cards.push({ kind: "plan", data: planBlock });
           } else if (tc.name === "lh_goal_reached") {
-            conclusion = tc.arguments || {};
+            conclusion = parseToolArguments(tc.arguments);
             cards.push({ kind: "conclusion", data: conclusion });
           } else if (tc.name === "lh_conclude_problem") {
-            practiceConclusion = resolvePracticeConclusion(tc, i, msgs);
+            practiceConclusion = resolvePracticeConclusion(tc, i, msgs, rejectedIds);
             cards.push({ kind: "practice-conclusion", data: practiceConclusion });
           } else if (
             !posedQuestion &&

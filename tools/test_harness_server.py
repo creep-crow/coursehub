@@ -1,4 +1,5 @@
 """Local-only HTTP integration tests: python -I tools/test_harness_server.py."""
+from functools import lru_cache
 import gzip
 import http.client
 import importlib.util
@@ -21,6 +22,27 @@ bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 FIRST = b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n'
 SECOND = b'data: [DONE]\n\n'
+
+
+def setUpModule():
+    # getfqdn resolves both the wildcard and the empty bind host as the machine
+    # name. Share those real reverse lookups between fresh, isolated servers.
+    fqdn = lru_cache(maxsize=16)(socket.getfqdn)
+    def fixture_fqdn(host=""):
+        return fqdn(socket.gethostname() if host in ("", "0.0.0.0") else host)
+
+    # All integration fixtures use the same PATH. Discovery-specific tests
+    # supply their own temporary executable directories and lookup functions.
+    for module, name, lookup in ((socket, "getfqdn", fixture_fqdn),
+                                 (shutil, "which", lru_cache(maxsize=16)(shutil.which))):
+        patch = mock.patch.object(module, name, lookup)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
+def start_test_server(server):
+    # shutdown() waits for this select interval when the fixture is idle.
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
 
 
 class Gateway(BaseHTTPRequestHandler):
@@ -85,9 +107,9 @@ class BridgeTests(unittest.TestCase):
         cls.gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
         cls.gateway.cancelled = threading.Event()
         cls.gateway.release = threading.Event()
-        cls.server = bridge.HarnessServer(("127.0.0.1", 0), root)
+        cls.server = bridge.HarnessServer(("127.0.0.1", 0), root, data_dir=root / "data")
         for server in (cls.gateway, cls.server):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            start_test_server(server)
         cls.base = f"http://127.0.0.1:{cls.gateway.server_port}/v1"
         cls.origin = f"http://127.0.0.1:{cls.server.server_port}"
 
@@ -120,6 +142,8 @@ class BridgeTests(unittest.TestCase):
             conn, response = self.request("GET", path)
             self.assertEqual(response.status, 200)
             self.assertIn(expected, response.getheader("Content-Type"))
+            self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(response.getheader("Referrer-Policy"), "same-origin")
             data = response.read()
             if expected == "text/html":
                 self.assertIn(self.server.token.encode(), data)
@@ -226,8 +250,31 @@ class BridgeTests(unittest.TestCase):
         sock.close()
         conn, response = self.proxy(url=f"http://127.0.0.1:{port}/v1/models")
         self.assertEqual(response.status, 502)
-        self.assertIn("Magpie", response.read().decode())
+        error = json.loads(response.read())["error"]
+        self.assertEqual(error["code"], "UPSTREAM_ERROR")
+        self.assertIn("网关已启动", error["message"])
+        self.assertIn("API 协议", error["message"])
         conn.close()
+
+    def test_remote_provider_dns_error_reports_network_settings(self):
+        resolve = socket.getaddrinfo
+
+        def lookup(host, *args, **kwargs):
+            if host == "provider.example.invalid":
+                raise socket.gaierror("fixture DNS failure")
+            return resolve(host, *args, **kwargs)
+
+        with mock.patch.object(socket, "getaddrinfo", side_effect=lookup):
+            conn, response = self.proxy(url="https://provider.example.invalid/v1/models", testOnly=True)
+            try:
+                self.assertEqual(response.status, 502)
+                self.assertEqual(response.getheader("X-LH-Error"), "bridge")
+                error = json.loads(response.read())["error"]
+                self.assertEqual(error["code"], "UPSTREAM_ERROR")
+                self.assertIn("DNS", error["message"])
+                self.assertIn("TLS", error["message"])
+            finally:
+                conn.close()
 
     def test_head_errors_send_no_body(self):
         for path, host in (
@@ -263,8 +310,8 @@ class Phase3ProxyTests(unittest.TestCase):
         self.gateway.release = threading.Event()
         self.gateway.release.set()
         self.server = bridge.HarnessServer(("127.0.0.1", 0), root=self.root, data_dir=self.data_dir)
-        threading.Thread(target=self.gateway.serve_forever, daemon=True).start()
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        start_test_server(self.gateway)
+        start_test_server(self.server)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
         self.gateway_base = f"http://127.0.0.1:{self.gateway.server_port}/v1"
 
@@ -396,7 +443,7 @@ class Phase3ProxyTests(unittest.TestCase):
         # Changed URL is blocked with 403 URL_CHANGED and never leaks old key
         self.gateway.last = None
         other_gw = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-        threading.Thread(target=other_gw.serve_forever, daemon=True).start()
+        start_test_server(other_gw)
         try:
             other_base = f"http://127.0.0.1:{other_gw.server_port}/v1"
             resp, err = self.api_req("POST", "/api/llm", {
@@ -910,18 +957,20 @@ class ToolchainTests(unittest.TestCase):
             expected = root / "Python/pythoncore-3.15-64/python.exe"
             self.assertEqual(bridge._find_python_executable(root=root), str(expected))
 
-    def test_winlibs_gcc_discovery(self):
+    def test_winlibs_compiler_discovery(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, {"LOCALAPPDATA": temp}), \
              mock.patch.object(bridge.sys, "platform", "win32"), mock.patch.object(shutil, "which") as which:
             which.return_value = None
             winget = Path(temp) / "Microsoft/WinGet"
-            package = winget / "Packages/BrechtSanders.WinLibs.POSIX_test/mingw64/bin/gcc.exe"
-            link = winget / "Links/gcc.exe"
-            self.assertIsNone(bridge._find_c_compiler())
-            for binary in (package, link):
-                binary.parent.mkdir(parents=True)
-                binary.touch()
-                self.assertEqual(bridge._find_c_compiler(), str(binary.resolve()))
+            for name in ("gcc", "g++"):
+                with self.subTest(name=name):
+                    package = winget / f"Packages/BrechtSanders.WinLibs.POSIX_test/mingw64/bin/{name}.exe"
+                    link = winget / f"Links/{name}.exe"
+                    self.assertIsNone(bridge._find_c_compiler(name))
+                    for binary in (package, link):
+                        binary.parent.mkdir(parents=True, exist_ok=True)
+                        binary.touch()
+                        self.assertEqual(bridge._find_c_compiler(name), str(binary.resolve()))
             which.return_value = "path-gcc"
             self.assertEqual(bridge._find_c_compiler(), "path-gcc")
 
@@ -983,9 +1032,8 @@ class Phase3SandboxTests(unittest.TestCase):
             root=self.root,
             data_dir=self.data_dir,
             enable_run=False,
-            run_timeout=2.5,
         )
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        start_test_server(self.server)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
 
     def tearDown(self):
@@ -1059,7 +1107,8 @@ class Phase3SandboxTests(unittest.TestCase):
             self.assertEqual(sym_res["stdout"].strip(), "(x - 1)*(x + 1)")
 
         # Timeout kills infinite loop
-        resp, to_res = self.run_req({"language": "python", "code": "while True:\n    pass\n"})
+        with mock.patch.object(self.server, "run_timeout", 0.25):
+            resp, to_res = self.run_req({"language": "python", "code": "while True:\n    pass\n"})
         self.assertEqual(resp.status, 200)
         self.assertFalse(to_res["ok"])
         self.assertTrue(to_res["timedOut"])
@@ -1119,7 +1168,7 @@ class Phase3SandboxTests(unittest.TestCase):
             self.assertIn("-Wconversion", recorded_cmds[0][0])
             self.assertNotIn("APPDATA", recorded_cmds[0][1])
 
-        if shutil.which("g++") or shutil.which("clang++"):
+        if self.server.toolchains["cpp"]:
             resp, cpp_res = self.run_req({
                 "language": "cpp",
                 "code": '#include <iostream>\n#include <vector>\nint main(){std::vector<int> v={1,2,3}; std::cout << v.size() << "\\n"; return 0;}\n',
@@ -1170,11 +1219,12 @@ class Phase3SandboxTests(unittest.TestCase):
 
         # 16KB stdin + infinite loop that never reads stdin must still time out cleanly without pipe deadlock
         t0 = time.monotonic()
-        resp, to_res = self.run_req({
-            "language": "python",
-            "code": "while True:\n    pass\n",
-            "stdin": "A" * 16384,
-        })
+        with mock.patch.object(self.server, "run_timeout", 0.25):
+            resp, to_res = self.run_req({
+                "language": "python",
+                "code": "while True:\n    pass\n",
+                "stdin": "A" * 16384,
+            })
         elapsed = time.monotonic() - t0
         self.assertEqual(resp.status, 200)
         self.assertFalse(to_res["ok"])
@@ -1219,7 +1269,7 @@ class LanModeTests(unittest.TestCase):
         self.lan_server = bridge.HarnessServer(("0.0.0.0", 0), root=self.root, data_dir=self.data_dir)
         self.local_server = bridge.HarnessServer(("127.0.0.1", 0), root=self.root, data_dir=self.data_dir)
         for srv in (self.gateway, self.lan_server, self.local_server):
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            start_test_server(srv)
         self.gateway_base = f"http://127.0.0.1:{self.gateway.server_port}/v1"
 
     def tearDown(self):

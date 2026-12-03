@@ -71,33 +71,30 @@ H.test("XSS corpus produces no raw executable tags or dangerous hrefs", () => {
 });
 
 const jsdom = H.tryRequire("jsdom");
-if (jsdom) {
-  H.test("XSS corpus DOM audit via jsdom (whitelist, no on*, safe href)", () => {
-    const { S } = makeSanitize();
-    const { JSDOM } = jsdom;
-    for (const tc of XSS_CORPUS) {
-      const out = S.renderMarkdown(tc.input);
-      const dom = new JSDOM(`<!doctype html><body>${out}</body>`);
-      const body = dom.window.document.body;
-      const all = body.querySelectorAll("*");
-      for (const el of all) {
-        const tag = el.tagName.toLowerCase();
-        H.assert.ok(!FORBIDDEN_TAGS.has(tag), `${tc.name}: forbidden tag <${tag}>`);
-        H.assert.ok(ALLOWED_TAGS.has(tag), `${tc.name}: non-whitelisted tag <${tag}>`);
-        for (const attr of el.attributes) {
-          const name = attr.name.toLowerCase();
-          H.assert.ok(!name.startsWith("on"), `${tc.name}: event attr ${name} on <${tag}>`);
-          H.assert.ok(name !== "style" && name !== "src", `${tc.name}: forbidden attr ${name} on <${tag}>`);
-          if (name === "href") {
-            H.assert.ok(/^(https?:|#)/i.test(attr.value), `${tc.name}: unsafe href="${attr.value}"`);
-          }
+H.test("XSS corpus DOM audit via jsdom (whitelist, no on*, safe href)", () => {
+  if (!jsdom) H.skip("jsdom not installed");
+  const { S } = makeSanitize();
+  const { JSDOM } = jsdom;
+  for (const tc of XSS_CORPUS) {
+    const out = S.renderMarkdown(tc.input);
+    const dom = new JSDOM(`<!doctype html><body>${out}</body>`);
+    const body = dom.window.document.body;
+    const all = body.querySelectorAll("*");
+    for (const el of all) {
+      const tag = el.tagName.toLowerCase();
+      H.assert.ok(!FORBIDDEN_TAGS.has(tag), `${tc.name}: forbidden tag <${tag}>`);
+      H.assert.ok(ALLOWED_TAGS.has(tag), `${tc.name}: non-whitelisted tag <${tag}>`);
+      for (const attr of el.attributes) {
+        const name = attr.name.toLowerCase();
+        H.assert.ok(!name.startsWith("on"), `${tc.name}: event attr ${name} on <${tag}>`);
+        H.assert.ok(name !== "style" && name !== "src", `${tc.name}: forbidden attr ${name} on <${tag}>`);
+        if (name === "href") {
+          H.assert.ok(/^(https?:|#)/i.test(attr.value), `${tc.name}: unsafe href="${attr.value}"`);
         }
       }
     }
-  });
-} else {
-  console.log("SKIP jsdom DOM audit (jsdom not installed)");
-}
+  }
+});
 
 /* ------------------------------------------------------------------ 3. Markdown Formatting */
 
@@ -219,8 +216,7 @@ H.test("stripForModel converts course HTML and preserves ch05.js code block newl
   H.assert.ok(divStripped.includes("0 \\le r < d.$$ Here $q$ is the quotient."), "Bare '<' must not swallow text up to <strong>");
 });
 
-H.test("stripForModel preserves math delimiters across all 3 courses", () => {
-  const { S } = makeSanitize();
+function loadCourseFields() {
   const courseIds = ["j1ac", "mfc", "c-lang"];
   const fields = [];
 
@@ -264,31 +260,35 @@ H.test("stripForModel preserves math delimiters across all 3 courses", () => {
 
   H.assert.ok(fields.length > 1000, `Expected > 1000 course fields, got ${fields.length}`);
 
+  return fields;
+}
+
+H.test("stripForModel preserves math delimiters across all 3 courses", () => {
+  const { S } = makeSanitize();
   const countDoubleDollars = (s) => (String(s).replace(/\\\$/g, "").match(/\$\$/g) || []).length;
-  const countUnescapedDollars = (s) => (String(s).replace(/\\\$/g, "").match(/\$/g) || []).length;
-
-  let refDoc = null;
-  if (jsdom) {
-    refDoc = new jsdom.JSDOM("<!doctype html><body></body>").window.document;
-  } else {
-    console.log("SKIP jsdom reference dollar-count check in stripForModel (jsdom not installed)");
-  }
-
-  for (const f of fields) {
+  for (const f of loadCourseFields()) {
     const stripped = S.stripForModel(f.html);
     if (countDoubleDollars(f.html) % 2 === 0) {
       H.assert.equal(countDoubleDollars(stripped) % 2, 0, `${f.label}: odd $$ count after stripForModel`);
     }
-    if (refDoc) {
-      const div = refDoc.createElement("div");
-      div.innerHTML = f.html;
-      const refText = div.textContent || "";
-      H.assert.equal(
-        countUnescapedDollars(stripped),
-        countUnescapedDollars(refText),
-        `${f.label}: unescaped $ count mismatch vs jsdom textContent`
-      );
-    }
+  }
+});
+
+H.test("stripForModel dollar counts match DOM text across all 3 courses", () => {
+  if (!jsdom) H.skip("jsdom not installed");
+  const { S } = makeSanitize();
+  const countUnescapedDollars = (s) => (String(s).replace(/\\\$/g, "").match(/\$/g) || []).length;
+  const refDoc = new jsdom.JSDOM("<!doctype html><body></body>").window.document;
+  for (const f of loadCourseFields()) {
+    const stripped = S.stripForModel(f.html);
+    const div = refDoc.createElement("div");
+    div.innerHTML = f.html;
+    const refText = div.textContent || "";
+    H.assert.equal(
+      countUnescapedDollars(stripped),
+      countUnescapedDollars(refText),
+      `${f.label}: unescaped $ count mismatch vs jsdom textContent`
+    );
   }
 });
 

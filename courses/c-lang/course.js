@@ -98,12 +98,12 @@ CourseHub.defineCourse({
       "A First Book of ANSI C (4th Ed.)"
     ],
     weightTag: "4 大模块 · 15 章精讲 · 14 套实验 + 16 个综合项目",
-    title: "C 语言程序设计（ANSI C 第四版）· 大纲 + PPT + 教材 + 实验全解",
+    title: "C 语言程序设计 · 课程概览",
     conventionsZh:
       "本课程示例以 C99 及以上为主要编译基线（使用 long long、snprintf、for 内声明等语法）；第 15 章的 override 等示例需 C++11 及以上。“ANSI C 第四版”仅指教材版本与章节体系，不表示所有示例均符合 C89/C90。类型大小与 ASCII 数值示例应按注明的平台假设理解。",
     intro:
       "本课程按四大模块（Part 1 基础篇 Ch 1–3、Part 2 控制流与模块化 Ch 4–7、Part 3 进阶基础 Ch 8–10、Part 4 高级专题 Ch 11–15）组织知识骨架，逐节融合课堂标准程序案例（Program 1.1–14.3）、教材《A First Book of ANSI C, Fourth Edition》(Gary J. Bronson) 的底层原理解析与常见编程/编译错误总结（Common Programming & Compiler Errors），并完整收录全部 14 份实验指导书（Lab Sheet 01–14）的课后拓展题（More Practice）以及 16 个分级实战项目（Mini Projects 1.1–4.4）。 示例以 C99 及以上为主要编译基线（使用 long long、snprintf、for 内声明等语法），第 15 章的 override 等示例需 C++11 及以上；“ANSI C 第四版”指教材版本与章节体系，不表示所有示例均符合 C89/C90。类型大小与 ASCII 数值示例应按注明的平台假设理解。",
-    habitsTitle: "C 语言考试与实验四大核心高频失分陷阱（必读 · Top C Programming Pitfalls）",
+    habitsTitle: "C 语言实验中的四类常见错误 · Common C Programming Errors",
     habitsEn: String.raw`<ul>
       <li><strong>Pitfall 1: Integer Division Truncation &amp; Operator Precedence:</strong> In C, dividing two integers ALWAYS truncates the fractional part toward zero (<code>5 / 9 == 0</code>, <code>15 / 4 == 3</code>). Always write <code>5.0 / 9.0</code> or cast with <code>(double)sum / count</code>! Also beware prefix vs. postfix increment (<code>++n</code> vs <code>n++</code>) and compound assignments (<code>a *= b + 1</code> means <code>a = a * (b + 1)</code>).</li>
       <li><strong>Pitfall 2: <code>scanf</code> Address Operator <code>&amp;</code> &amp; The Phantom Newline:</strong> Scalar variables in <code>scanf("%d %f", &amp;n, &amp;x)</code> MUST have <code>&amp;</code>, whereas array/string names (<code>scanf("%s", str)</code>) already decay to addresses! When reading a character after a number, the leftover <code>'\n'</code> in the input buffer is consumed by <code>%c</code>—always add a leading space <code>scanf(" %c", &amp;ch)</code> (as highlighted in Lab 05 &amp; PPT Ch03!).</li>

@@ -1,49 +1,48 @@
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
-const net = require("node:net");
+const readline = require("node:readline");
 const http = require("node:http");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
-const { chromium } = require(process.env.LH_PLAYWRIGHT_MODULE || "playwright-core");
 
-const ROOT = process.argv[2] || path.resolve(__dirname, "..");
-const OUT = path.join(ROOT, "artifacts/phase3-screenshots");
+const ROOT = path.resolve(process.argv[2] || path.join(__dirname, ".."));
+const playwrightPath = process.env.LH_PLAYWRIGHT_MODULE || require.resolve("playwright-core", {
+  paths: [path.join(ROOT, ".wave-tools"), __dirname]
+});
+const { chromium } = require(playwrightPath);
+const launchOptions = { chromiumSandbox: true };
+if (process.env.LH_CHROME_EXECUTABLE) launchOptions.executablePath = path.resolve(process.env.LH_CHROME_EXECUTABLE);
+// A common output root keeps each phase's screenshots and result file together.
+const outputRoot = process.env.LH_BROWSER_OUT || path.join(ROOT, "docs/course-work/harness");
+const OUT = path.resolve(outputRoot, "phase3-screenshots");
 fs.mkdirSync(OUT, { recursive: true });
 
-function getFreePort() {
+function readServerUrl(proc) {
   return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, "127.0.0.1", () => {
-      const port = srv.address().port;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
+    const lines = readline.createInterface({ input: proc.stdout });
+    const timeout = setTimeout(() => finish(new Error("Local server startup timed out")), 10000);
+    const onExit = (code) => finish(new Error(`Local server exited during startup (${code})`));
+    function finish(error, url) {
+      clearTimeout(timeout);
+      lines.close();
+      proc.removeListener("error", finish);
+      proc.removeListener("exit", onExit);
+      if (error) reject(error);
+      else resolve(url);
+    }
+    proc.once("error", finish);
+    proc.once("exit", onExit);
+    lines.on("line", (line) => {
+      const match = line.match(/^\s*Local:\s+(http:\/\/127\.0\.0\.1:\d+)\/\s*$/);
+      if (match) finish(null, match[1]);
     });
-    srv.on("error", reject);
-  });
-}
-
-function waitForHttp(url, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      http
-        .get(url, (res) => {
-          res.resume();
-          resolve(res.statusCode);
-        })
-        .on("error", (err) => {
-          if (Date.now() > deadline) return reject(err);
-          setTimeout(attempt, 120);
-        });
-    };
-    attempt();
   });
 }
 
 (async () => {
   const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-phase3-e2e-"));
-  const proxyPort = await getFreePort();
   const SECRET_KEY = "sk-phase3-proxy-secret-do-not-expose";
 
   let modelCalls = 0;
@@ -119,6 +118,9 @@ function waitForHttp(url, timeoutMs = 10000) {
           "lh_pose_check",
           {
             nodeId: "n1",
+            targetConceptId: "j1ac:ch5:02cf69b1",
+            explanation: "252 - 198 = 54, 198 - 3(54) = 36, and 54 - 36 = 18. Substitution gives 18 = 4(252) - 5(198).",
+            questionPhase: "check",
             stepClaim: "欧几里得算法每步保持最大公因数不变，实测 gcd(252, 198) = 18。",
             format: "free",
             prompt: "请结合裴蜀系数回代步骤，写出 $18 = 252x + 198y$ 的一组整数解 $(x, y)$。"
@@ -149,14 +151,14 @@ function waitForHttp(url, timeoutMs = 10000) {
               title: "扩展回代构造线性组合",
               summary: "将余数逆向消元得到 ax + by = d",
               deps: ["n1"],
-              conceptRef: "j1ac:ch5:deadbeef"
+              conceptRef: "j1ac:ch5:02cf69b1"
             }
           ]
         });
         return;
       }
 
-      if (msgs.some((m) => m.role === "tool" && String(m.content || "").includes('"planInitialized":true') || String(lastMsg.content || "").includes('"ok":true'))) {
+      if (lastMsg.role === "tool" && String(lastMsg.content || "").includes('"nodeCount":2')) {
         sendTool(
           "lh_verify",
           {
@@ -192,22 +194,22 @@ function waitForHttp(url, timeoutMs = 10000) {
   const pyExe = process.platform === "win32" ? "python" : "python3";
   const serverProc = spawn(
     pyExe,
-    ["-I", path.join(ROOT, "tools/harness_server.py"), "--port", String(proxyPort), "--no-browser", "--data-dir", tmpDataDir],
-    { stdio: ["ignore", "pipe", "pipe"] }
+    ["-I", path.join(ROOT, "tools/harness_server.py"), "--local-only", "--port", "0", "--no-browser", "--data-dir", tmpDataDir],
+    { stdio: ["ignore", "pipe", "inherit"] }
   );
 
   let browser = null;
   try {
-    await waitForHttp(`http://127.0.0.1:${proxyPort}/`);
+    const baseUrl = await readServerUrl(serverProc);
 
-    browser = await chromium.launch({ args: ["--no-sandbox"] });
+    browser = await chromium.launch(launchOptions);
     const ctx1 = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await ctx1.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("https://cdn.jsdelivr.net/**", (r) => r.abort());
+    const serveLocal = (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort();
+    await page.route(/^https?:/, serveLocal);
 
-    const baseUrl = `http://127.0.0.1:${proxyPort}`;
     await page.goto(`${baseUrl}/#/j1ac/harness`);
     await page.addStyleTag({
       content: "*, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }"
@@ -286,7 +288,10 @@ function waitForHttp(url, timeoutMs = 10000) {
     await page.fill("#lhLaunchGoal", "推导裴蜀引理并用 C 验证 gcd(252, 198)");
     await page.click('[data-lh-action="start-teach"]');
 
-    await page.waitForSelector(".lh-verify-card", { timeout: 15000 });
+    const verifyCard = page.locator(".lh-verify-card").first();
+    await verifyCard.waitFor({ timeout: 15000 });
+    const verifyReport = await verifyCard.textContent();
+    assert.ok(verifyReport.includes("gcd(252,198)=18"), `C11 verification failed: ${verifyReport}`);
     await page.waitForSelector(".lh-dock", { timeout: 15000 });
     assert.equal(sawInjectedAuth, true, "Proxy must inject server-held API key");
     assert.equal(sawRealGccOutput, true, "Agent must receive real gcc stdout from /api/run");
@@ -350,7 +355,7 @@ function waitForHttp(url, timeoutMs = 10000) {
     const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page2 = await ctx2.newPage();
     page2.on("pageerror", (e) => errors.push(e.message));
-    await page2.route("https://cdn.jsdelivr.net/**", (r) => r.abort());
+    await page2.route(/^https?:/, serveLocal);
     await page2.goto(`${baseUrl}/#/j1ac/harness`);
     await page2.addStyleTag({
       content: "*, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }"

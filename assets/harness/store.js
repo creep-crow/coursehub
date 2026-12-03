@@ -542,7 +542,6 @@
       if (dbPromise) return dbPromise;
       dbPromise = new Promise((resolve, reject) => {
         if (typeof indexedDB === "undefined" || !indexedDB) {
-          dbPromise = null;
           reject(new Error("IndexedDB is not available"));
           return;
         }
@@ -576,10 +575,10 @@
           };
           resolve(db);
         };
-        req.onerror = () => {
-          dbPromise = null;
-          reject(req.error || new Error("IndexedDB open failed"));
-        };
+        req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+      }).catch(err => {
+        dbPromise = null;
+        throw err;
       });
       return dbPromise;
     }
@@ -1018,6 +1017,7 @@
   const candidatesCache = new Map();
   const overlaysCache = new Map();
   const evidenceV2Cache = new Map();
+  const pendingEvidenceV2 = new Map(); // ID and course for withdrawals queued before a V2 write commits
   const hubMasteryCache = new Map();
   const tombstonesCache = new Map();
   const lastPersistedChats = new Map();
@@ -2100,19 +2100,19 @@
 
   function isReady(role) {
     const p = role ? getProfileForRole(role) : getActiveProfile();
-    if (!p) return { ok: false, reason: "未找到可用配置" };
+    if (!p) return { ok: false, reasonCode: "profile", reason: "未找到可用配置" };
     if (!p.baseUrl || !String(p.baseUrl).trim()) {
-      return { ok: false, reason: "请先填写接口地址（Base URL）" };
+      return { ok: false, reasonCode: "baseUrl", reason: "请先填写接口地址（Base URL）" };
     }
     if (!p.model || !String(p.model).trim()) {
-      return { ok: false, reason: "请先填写模型名称（Model）" };
+      return { ok: false, reasonCode: "model", reason: "请先填写模型名称（Model）" };
     }
     const ks = keyStatus(p.id);
     if (ks === "keyless" || ks === "ok") return { ok: true, reason: "" };
     if (ks === "url_changed") {
-      return { ok: false, reason: "接口地址已更改，请重新确认或填写 API Key" };
+      return { ok: false, reasonCode: "origin", reason: "接口地址已更改，请重新确认或填写 API Key" };
     }
-    return { ok: false, reason: "请先填写 API Key" };
+    return { ok: false, reasonCode: "key", reason: "请先填写 API Key" };
   }
 
   // --- Chats ---
@@ -2363,44 +2363,48 @@
     const prev = evidenceCache.has(rec.id) ? clone(evidenceCache.get(rec.id)) : null;
     evidenceCache.set(rec.id, rec);
     emit({ topic: "evidence", id: rec.id });
-    return persistWrite("evidence", rec.id, clone(rec), "evidence", rec.id, false).then(
-      async () => {
-        if (LH.learnerModel && rec.courseId && rec.nodeRef) await addEvidenceV2({ ...e, ...rec, nodeId: rec.nodeRef });
-        return rec;
-      },
-      (err) => {
-        if (prev) evidenceCache.set(rec.id, prev);
-        else evidenceCache.delete(rec.id);
+    return enqueueEntityWrite("overlays:" + rec.courseId, async () => {
+      try {
+        await persistWrite("evidence", rec.id, clone(rec), "evidence", rec.id, false);
+      } catch (err) {
+        if (evidenceCache.get(rec.id) === rec) {
+          if (prev) evidenceCache.set(rec.id, prev);
+          else evidenceCache.delete(rec.id);
+        }
         emit({ topic: "evidence", id: rec.id });
         throw err;
       }
-    );
+      evidenceCache.set(rec.id, rec);
+      if (LH.learnerModel && rec.courseId && rec.nodeRef) {
+        await writeEvidenceV2({ ...e, ...rec, nodeId: rec.nodeRef });
+      }
+      return rec;
+    });
   }
 
   function deleteEvidence(id) {
     if (!id) return Promise.resolve();
     const strId = String(id);
-    if (!evidenceCache.has(strId)) return Promise.resolve();
-    const prev = clone(evidenceCache.get(strId));
-    evidenceCache.delete(strId);
-    emit({ topic: "evidence", id: strId });
-    return persistWrite("evidence", strId, null, "evidence", strId, true).then(
-      () => enqueueEntityWrite("overlays:" + prev.courseId, async () => {
-        const mirrored = evidenceV2Cache.get(strId);
-        if (!mirrored) return;
-        const tomb = { col: "evidence_v2", id: strId, deletedAt: Date.now() };
+    const tombKey = "evidence_v2:" + strId;
+    const record = evidenceCache.get(strId) || evidenceV2Cache.get(strId) || pendingEvidenceV2.get(strId) || tombstonesCache.get(tombKey);
+    if (!record) return Promise.resolve();
+    const courseId = record.courseId;
+    return enqueueEntityWrite("overlays:" + courseId, async () => {
+      if (evidenceCache.has(strId)) {
+        await persistWrite("evidence", strId, null, "evidence", strId, true);
+        evidenceCache.delete(strId);
+        emit({ topic: "evidence", id: strId });
+      }
+      const mirrored = evidenceV2Cache.get(strId);
+      if (mirrored) {
+        const tomb = { col: "evidence_v2", id: strId, courseId, deletedAt: Date.now() };
         await persistDeleteWithTombstone("evidence_v2", strId, tomb, { expectedRevision: mirrored.revision });
         evidenceV2Cache.delete(strId);
-        tombstonesCache.set("evidence_v2:" + strId, tomb);
+        tombstonesCache.set(tombKey, tomb);
         postSync("evidence_v2", strId);
-        await projectEvidence(prev.courseId);
-      }),
-      (err) => {
-        evidenceCache.set(strId, prev);
-        emit({ topic: "evidence", id: strId });
-        throw err;
       }
-    );
+      if (courseId && (mirrored || tombstonesCache.has(tombKey))) await projectEvidence(courseId);
+    });
   }
 
   function listEvidence(filter) {
@@ -2418,7 +2422,7 @@
   function getOverlay(courseId) {
     const rec = overlaysCache.get(courseId);
     if (!rec) return null;
-    const { evidenceBase, ...overlay } = rec;
+    const { evidenceBase, passiveExposures, ...overlay } = rec;
     return clone(overlay);
   }
 
@@ -2445,7 +2449,16 @@
     }
     const value = { ...clone(overlay), courseId: cid };
     return enqueueEntityWrite("overlays:" + cid, () => {
-      const expected = value.revision ?? overlaysCache.get(cid)?.revision ?? 0;
+      const current = overlaysCache.get(cid);
+      const expected = value.revision ?? current?.revision ?? 0;
+      if (current?.evidenceBase) {
+        value.evidenceBase = current.evidenceBase;
+        value.passiveExposures = [...(current.passiveExposures || [])];
+        for (const [nodeId, node] of Object.entries(value.nodes || {})) {
+          const amount = node.passiveCredit - (current.nodes?.[nodeId]?.passiveCredit || 0);
+          if (amount > 0) value.passiveExposures.push({ nodeId, amount, at: Date.now() });
+        }
+      }
       return putV3("overlays", cid, value, expected);
     });
   }
@@ -2461,8 +2474,9 @@
 
   async function backfillEvidence(courseId) {
     let changed = false;
-    for (const e of listEvidence({ courseId })) {
-      if (!e.nodeRef || evidenceV2Cache.has(e.id) || tombstonesCache.has("evidence_v2:" + e.id)) continue;
+    const legacyRows = await backend.getAll("evidence");
+    for (const { value: e } of legacyRows) {
+      if (e.courseId !== courseId || !e.nodeRef || evidenceV2Cache.has(e.id) || tombstonesCache.has("evidence_v2:" + e.id)) continue;
       try {
         await putV3("evidence_v2", e.id, { ...clone(e), nodeId: e.nodeRef }, 0);
         changed = true;
@@ -2481,14 +2495,40 @@
     const compiled = model.buildSurmiseGraph?.(graph) || graph;
     for (let attempt = 0; ; attempt++) {
       const current = overlaysCache.get(courseId);
-      const base = current?.evidenceBase ?? getOverlay(courseId) ?? model.createEmptyOverlay(courseId);
-      // Read the ledger after selecting the revision. Concurrent projectors must CAS this same revision.
+      let base = current?.evidenceBase ?? getOverlay(courseId) ?? model.createEmptyOverlay(courseId);
+      let exposures = current?.passiveExposures || [];
+      // A revision pins both the ledger replay and any passive exposures from another tab.
       const rows = (await backend.getAll("evidence_v2")).map(r => r.value)
         .filter(e => e.courseId === courseId).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+      // Old saves could bake replayed grades into the baseline. Rebuild only when
+      // the ledger accounts for every grade. An imported baseline may stand alone.
+      const appliedIds = Object.keys(base.applied || {});
+      if (appliedIds.length) {
+        const recordedIds = new Set(rows.map(e => e.id));
+        if (appliedIds.every(id => recordedIds.has(id) || tombstonesCache.has("evidence_v2:" + id))) {
+          exposures = Object.entries(base.nodes || {}).filter(([, node]) => node.passiveCredit > 0)
+            .map(([nodeId, node]) => ({ nodeId, amount: node.passiveCredit, at: node.lastReviewTs ?? 0 })).concat(exposures);
+          base = model.createEmptyOverlay(courseId);
+        }
+      }
       let overlay = clone(base);
-      for (const e of rows) overlay = model.applyEvidenceToOverlay(overlay, compiled, clone(e), e.at) || overlay;
+      let exposureIndex = 0;
+      const orderedExposures = [...exposures].sort((a, b) => a.at - b.at);
+      const applyExposuresThrough = at => {
+        while (exposureIndex < orderedExposures.length && orderedExposures[exposureIndex].at <= at) {
+          const exposure = orderedExposures[exposureIndex++];
+          model.applyPassiveExposure(overlay, exposure.nodeId, "chapter", exposure.amount);
+        }
+      };
+      for (const e of rows) {
+        applyExposuresThrough(e.at - 1);
+        const targetGraph = e.source === "mastery:changed" && !compiled.sigma?.[e.nodeId]
+          ? { nodes: [{ id: e.nodeId }], edges: [] } : compiled;
+        overlay = model.applyEvidenceToOverlay(overlay, targetGraph, clone(e), e.at) || overlay;
+      }
+      applyExposuresThrough(Infinity);
       try {
-        await putV3("overlays", courseId, { ...overlay, courseId, evidenceBase: base }, current?.revision ?? 0);
+        await putV3("overlays", courseId, { ...overlay, courseId, evidenceBase: base, passiveExposures: exposures }, current?.revision ?? 0);
         return;
       } catch (err) {
         if (err.code !== "CONFLICT" || attempt >= 2) throw err;
@@ -2501,14 +2541,25 @@
     const cid = normalizeRequiredString(e?.courseId, "courseId");
     const nodeId = normalizeRequiredString(e.nodeId || e.nodeRef, "nodeId");
     const id = e.id == null ? genId() : normalizeRequiredString(e.id, "id");
-    return enqueueEntityWrite("overlays:" + cid, async () => {
-      const cur = evidenceV2Cache.get(id);
-      if (cur && cur.courseId !== cid) throw makeValidationError("Evidence course mismatch");
-      const saved = await putV3("evidence_v2", id, { ...e, id, courseId: cid, nodeId, at: e.at ?? Date.now() }, e.revision ?? cur?.revision ?? 0);
-      await backfillEvidence(cid);
-      await projectEvidence(cid);
-      return saved;
-    });
+    const pending = pendingEvidenceV2.get(id);
+    if (pending && pending.courseId !== cid) throw makeValidationError("Evidence course mismatch");
+    const value = { ...e, id, courseId: cid, nodeId };
+    pendingEvidenceV2.set(id, value);
+    try {
+      return await enqueueEntityWrite("overlays:" + cid, () => writeEvidenceV2(value));
+    } finally {
+      if (pendingEvidenceV2.get(id) === value) pendingEvidenceV2.delete(id);
+    }
+  }
+
+  async function writeEvidenceV2(e) {
+    const { id, courseId } = e;
+    const cur = evidenceV2Cache.get(id);
+    if (cur && cur.courseId !== courseId) throw makeValidationError("Evidence course mismatch");
+    const saved = await putV3("evidence_v2", id, { ...e, at: e.at ?? Date.now() }, e.revision ?? cur?.revision ?? 0);
+    await backfillEvidence(courseId);
+    await projectEvidence(courseId);
+    return saved;
   }
 
   async function listEvidenceV2(courseId, nodeId) {

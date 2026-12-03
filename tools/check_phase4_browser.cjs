@@ -3,17 +3,138 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const assert = require("node:assert/strict");
-const { chromium } = require(process.env.LH_PLAYWRIGHT_MODULE || "playwright-core");
 
-const ROOT = process.argv[2] || path.resolve(__dirname, "..");
-const OUT = path.join(ROOT, "artifacts/phase4-screenshots");
+const ROOT = path.resolve(process.argv[2] || path.join(__dirname, ".."));
+const playwrightPath = process.env.LH_PLAYWRIGHT_MODULE || require.resolve("playwright-core", {
+  paths: [path.join(ROOT, ".wave-tools"), __dirname]
+});
+const { chromium } = require(playwrightPath);
+const launchOptions = { chromiumSandbox: true };
+if (process.env.LH_CHROME_EXECUTABLE) launchOptions.executablePath = path.resolve(process.env.LH_CHROME_EXECUTABLE);
+// A common output root keeps each phase's screenshots and result file together.
+const outputRoot = process.env.LH_BROWSER_OUT || path.join(ROOT, "docs/course-work/harness");
+const OUT = path.resolve(outputRoot, "phase4-screenshots");
 fs.mkdirSync(OUT, { recursive: true });
 
+// Use a fresh page with the normal transition durations for the core layout checks.
+async function checkCourseLayout(page, entryUrl) {
+  const findings = [];
+  const check = (ok, detail) => { if (!ok) findings.push(detail); };
+  const go = async (hash, selector) => {
+    await page.goto(entryUrl + hash);
+    await page.waitForSelector(selector, { state: "attached" });
+  };
+  async function resize(width) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await Promise.allSettled(Array.from(document.getAnimations()).filter(a => a instanceof CSSTransition).map(a => a.finished));
+    });
+  }
+  async function mode(value) {
+    await page.locator(`#appHeader [data-lang="${value}"]`).click();
+    await page.mouse.move(1, 1);
+  }
+  await resize(1440);
+  await go("#/j1ac", ".hero-banner");
+  await page.evaluate(() => window.LearnHarness.themes.setTheme("graphite-dark"));
+  const headerMetrics = {};
+  for (const language of ["bilingual", "en", "zh"]) {
+    await mode(language);
+    await resize(1440);
+    const metrics = await page.evaluate(() => {
+      const header = document.querySelector("#appHeader").getBoundingClientRect();
+      const select = document.querySelector("#courseSwitcher").getBoundingClientRect();
+      // Let the browser composite each CSS color, including wide-gamut or alpha colors.
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      function luminance() {
+        const rgb = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3).map(byte => {
+          const s = byte / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+      }
+      const contrast = Array.from(document.querySelectorAll("#appHeader .lang-btn:not(.active)"), button => {
+        const layers = [];
+        for (let el = button; el; el = el.parentElement) layers.unshift(getComputedStyle(el).backgroundColor);
+        for (const color of ["white", ...layers]) { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); }
+        const bg = luminance();
+        ctx.fillStyle = getComputedStyle(button).color;
+        ctx.fillRect(0, 0, 1, 1);
+        const fg = luminance();
+        return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+      });
+      return { top: select.top, bottom: select.bottom, headerTop: header.top, headerBottom: header.bottom, contrast };
+    });
+    headerMetrics[language] = metrics;
+    check(metrics.bottom > metrics.top && metrics.top >= metrics.headerTop - 1 && metrics.bottom <= metrics.headerBottom + 1,
+      `${language} course selector extends outside its header: ${JSON.stringify(metrics)}`);
+    check(metrics.contrast.length === 2 && metrics.contrast.every(ratio => ratio >= 4.5),
+      `${language} dark inactive language-button contrast: ${metrics.contrast.join(", ")}`);
+  }
+
+  for (const [hash, selector, en, zh] of [
+    ["#/", "#hub-details h2", /Course Hub/i, /课程中心/],
+    ["#/sas/ch4", "#chapter-details h2", /Infinite Series/i, /无穷级数/],
+    ["#/sas/ch4", ".section-header", /Partial Sums/i, /部分和/]
+  ]) {
+    await go(hash, selector);
+    for (const language of ["en", "zh", "bilingual"]) {
+      await mode(language);
+      const heading = await page.locator(selector).first().innerText();
+      check(en.test(heading) === (language !== "zh") && zh.test(heading) === (language !== "en"),
+        `${hash} ${selector} (${language}): ${heading}`);
+    }
+  }
+
+  const routeMetrics = {};
+  for (const [hash, ready] of [["#/sas/ch4", "#chapter-details"], ["#/mfc/labs", "#mfc_ch1_set"], ["#/sas/labs", ".lab-card"]]) {
+    await go(hash, ready);
+    for (const width of [375, 1440]) {
+      await resize(width);
+      const metrics = await page.evaluate(() => {
+        const rect = el => { const { left, right, width } = el.getBoundingClientRect(); return { left, right, width }; };
+        const main = document.getElementById("mainContent");
+        const sidebar = document.getElementById("appSidebar");
+        const tables = Array.from(main.querySelectorAll("table")).filter(el => el.getClientRects().length);
+        const inaccessible = tables.filter(table => {
+          let scroll = table;
+          while (scroll !== main && scroll && !(/^(auto|scroll)$/.test(getComputedStyle(scroll).overflowX) && scroll.scrollWidth > scroll.clientWidth + 1)) scroll = scroll.parentElement;
+          const bounds = rect(table);
+          if (!scroll || scroll === main) return bounds.left < -1 || bounds.right > innerWidth + 1;
+          const outer = rect(scroll);
+          scroll.focus({ preventScroll: true });
+          return outer.left < -1 || outer.right > innerWidth + 1 || document.activeElement !== scroll;
+        }).map(table => table.textContent.trim().slice(0, 60));
+        return { viewport: document.documentElement.clientWidth, main: rect(main), sidebar: rect(sidebar), tables: tables.length, inaccessible };
+      });
+      routeMetrics[`${hash} ${width}`] = metrics;
+      check(metrics.main.width > width / 2 && metrics.main.left >= -1 && metrics.main.right <= metrics.viewport + 1,
+        `${hash} ${width}px main: ${JSON.stringify(metrics.main)}`);
+      check(width === 375 ? metrics.sidebar.right <= 1 : metrics.sidebar.width > 0 && metrics.sidebar.left >= -1 && metrics.sidebar.right <= metrics.main.left + 1,
+        `${hash} ${width}px settled sidebar: ${JSON.stringify(metrics.sidebar)}`);
+      if (width === 375) {
+        if (hash.startsWith("#/sas")) check(metrics.tables > 0, `${hash} table fixture missing`);
+        check(!metrics.inaccessible.length, `${hash} inaccessible or unclipped wide tables: ${metrics.inaccessible.join(", ")}`);
+      }
+    }
+  }
+  await go("#/sas/harness", ".lh-launch-panel .lh-alert.warn");
+  await mode("en");
+  const setupNotice = await page.locator(".lh-launch-panel .lh-alert.warn").first().innerText();
+  const settings = page.locator("#lhHeaderSettingsBtn");
+  check(setupNotice.includes("Enter the API base URL.") && !/\p{Script=Han}/u.test(setupNotice), `English setup notice: ${setupNotice}`);
+  check(/^AI settings$/i.test(await settings.getAttribute("aria-label")) && /AI settings/i.test(await settings.innerText()),
+    "The English settings button must have a visible label and accessible name");
+  assert.deepEqual(findings, [], "Course layout or language regressions");
+  return { headerMetrics, routeMetrics, setupNotice };
+}
+
 (async () => {
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--allow-file-access-from-files"]
-  });
+  const browser = await chromium.launch(launchOptions);
   const context = await browser.newContext({ viewport: { width: 1440, height: 920 } });
   const page = await context.newPage();
 
@@ -23,14 +144,7 @@ fs.mkdirSync(OUT, { recursive: true });
     if (msg.type() === "error") errors.push("console.error: " + msg.text());
   });
 
-  // Intercept CDN KaTeX for deterministic offline test speed without network console errors
-  await page.route("https://cdn.jsdelivr.net/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: route.request().url().endsWith(".css") ? "text/css" : "application/javascript",
-      body: ""
-    })
-  );
+  await page.route(/^https?:/, route => route.abort());
 
   let mockTurn = 0;
   await page.route("https://api.mock-lh.local/**", async (route) => {
@@ -53,6 +167,8 @@ fs.mkdirSync(OUT, { recursive: true });
                   function: {
                     name: "lh_pose_probe",
                     arguments: JSON.stringify({
+                      targetConceptId: "j1ac:ch5:f36ebc72",
+                      explanation: "For d > 0, choosing q as the floor of a/d gives 0 <= a - qd < d.",
                       concept: "带余除法余数上界",
                       format: "mcq",
                       prompt: "对整数 $a$ 与正整数 $d$，带余除法 $a = qd + r$ 中余数 $r$ 满足什么条件？",
@@ -132,6 +248,9 @@ fs.mkdirSync(OUT, { recursive: true });
                     name: "lh_pose_check",
                     arguments: JSON.stringify({
                       nodeId: "n1",
+                      targetConceptId: "j1ac:ch5:02cf69b1",
+                      explanation: "From a = qd + r and d = ax0 + by0, substitution gives r = a(1 - qx0) + b(-qy0).",
+                      questionPhase: "check",
                       stepClaim: "最小元 d = ax_0 + by_0 除以 a 的余数 r 仍属于线性组合",
                       format: "mcq",
                       prompt: "设 $d = ax_0 + by_0$ 是 $S$ 中最小正整数，把 $a$ 除以 $d$ 写成 $a = qd + r$（$0 \\le r < d$），则 $r$ 可以写成什么？",
@@ -225,7 +344,7 @@ fs.mkdirSync(OUT, { recursive: true });
   });
   await page.waitForSelector('#lhSidePanel.open [data-lh-action="side-goto-current"]');
   await page.screenshot({ path: path.join(OUT, "03-focus-oxford-light-side.png") });
-  await page.click('[data-lh-action="close-side"]');
+  await page.locator('#lhSidePanel button[data-lh-action="close-side"]').click();
   await page.keyboard.press("Control+b"); // restore sidebar
 
   // 4. Open Appearance & 12-Color Theme Studio (Catppuccin Mocha preview)
@@ -259,19 +378,14 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.click('[data-lh-action="graph-view-mode"][data-lh-mode="chains"]');
   await page.fill("#lhGraphSearchInput", "");
   await page.waitForSelector(".lh-chain-tree");
-  await page.evaluate(() => {
-    const chRows = document.querySelectorAll('[data-lh-action="chains-toggle-chapter"]');
-    if (chRows[4]) chRows[4].click(); // ch5
-    else if (chRows[0]) chRows[0].click();
-  });
+  const chapter = page.locator('[data-lh-action="chains-toggle-chapter"][data-lh-chapter="ch5"]');
+  if (await chapter.getAttribute("aria-expanded") !== "true") await chapter.click();
   await page.waitForSelector(".lh-chain-node");
-  await page.evaluate(() => {
-    const toggles = document.querySelectorAll('[data-lh-action="chains-toggle-derivation"]');
-    if (toggles[0]) toggles[0].click();
-    const checks = document.querySelectorAll('.lh-chain-check[data-lh-action="chains-toggle-check"]');
-    if (checks[0]) checks[0].click();
-    if (checks[1]) checks[1].click();
-  });
+  await page.locator('[data-lh-action="chains-toggle-derivation"]').first().click();
+  const checks = page.locator('.lh-chain-check[data-lh-action="chains-toggle-check"]');
+  await checks.nth(0).check();
+  await checks.nth(1).check();
+  assert.equal(await page.locator('.lh-chain-check:checked').count(), 2);
   await page.waitForSelector(".lh-chains-selection-bar");
   await page.screenshot({ path: path.join(OUT, "07-chains-explorer-dark.png") });
 
@@ -302,10 +416,16 @@ fs.mkdirSync(OUT, { recursive: true });
   assert.ok(mobileMetrics.scrollW <= mobileMetrics.innerW + 2, `Mobile overflow: ${JSON.stringify(mobileMetrics)}`);
   await page.screenshot({ path: path.join(OUT, "09-mobile-workbench.png") });
 
+  const coreContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const corePage = await coreContext.newPage();
+  corePage.on("pageerror", err => errors.push("pageerror: " + err.message));
+  await corePage.route(/^https?:/, route => route.abort());
+  const coreLayout = await checkCourseLayout(corePage, entryUrl);
+  await coreContext.close();
   assert.equal(errors.length, 0, "Unexpected runtime errors:\n" + errors.join("\n"));
   fs.writeFileSync(
     path.join(OUT, "browser-result.json"),
-    JSON.stringify({ passed: true, junctionCount, svgCheck, mobileMetrics, screenshots: fs.readdirSync(OUT).filter((f) => f.endsWith(".png")) }, null, 2)
+    JSON.stringify({ passed: true, coreLayout, junctionCount, svgCheck, mobileMetrics, screenshots: fs.readdirSync(OUT).filter((f) => f.endsWith(".png")) }, null, 2)
   );
   console.log("PASS Phase 4 browser visual & interaction E2E; screenshots=" + fs.readdirSync(OUT).filter((f) => f.endsWith(".png")).length);
   await browser.close();

@@ -13,6 +13,16 @@
     if (!zh || !en || zh === en) return esc(zh || en);
     return `<span class="zh-inline">${esc(zh)}</span> <span class="en-block-secondary" lang="en">${esc(en)}</span>`;
   }
+  function setBudgetValue(range) {
+    const n = range.value;
+    const classes = range.ownerDocument?.body?.classList;
+    const zh = `${n} 分钟`, en = `${n} minutes`;
+    range.setAttribute?.("aria-valuetext", classes?.contains("lang-en") ? en : classes?.contains("lang-zh") ? zh : `${zh} / ${en}`);
+  }
+  window.addEventListener?.("coursehub:languagechange", () => {
+    document.querySelectorAll('.lh-ep-field input[type="range"]').forEach(setBudgetValue);
+  });
+
   const marks = value => Number(value.toFixed(1));
   const percent = value => `${Math.round(value * 100)}%`;
   const title = bi("备考规划", "Exam readiness");
@@ -29,12 +39,12 @@
 
   function queue(plan, items, nodes, courseId) {
     if (!plan.steps.length) return `<p>${icon} ${bi("当前预算下没有可提升预计得分的组合。可调整时长或考试日期。", "No group of concepts adds marks within this budget. Try another budget or exam date.")}</p>`;
-    return `<p>${plan.totalMinutes} min · ${bi("掌握后预计增加", "Gain if mastered")} <strong>+${marks(plan.forecastMarks - plan.baselineMarks)}</strong></p>
+    return `<p>${bi(`${plan.totalMinutes} 分钟`, `${plan.totalMinutes} min`)} · ${bi("掌握后预计增加", "Gain if mastered")} <strong>+${marks(plan.forecastMarks - plan.baselineMarks)}</strong></p>
       <ol class="lh-ep-list">${plan.steps.map(step => {
       const tags = step.closure.map(id => `<li class="lh-ep-tag">${name(nodes.get(id), id)}</li>`).join("");
       const href = `#/${encodeURIComponent(courseId)}/harness/teach/${encodeURIComponent(step.closure[0])}`;
       return `<li><h4>${name(items.get(step.itemId), step.itemId)}</h4><ul class="lh-ep-tags">${tags}</ul>
-        <p>${step.estimatedMinutes} min · +${marks(step.deltaMarks)} ${bi("预计分", "expected marks")}</p>
+        <p>${bi(`${step.estimatedMinutes} 分钟`, `${step.estimatedMinutes} min`)} · +${marks(step.deltaMarks)} ${bi("预计分", "expected marks")}</p>
         <a class="lh-ep-link" href="${esc(href)}">${bi("推演首个概念", "Study first concept")}</a></li>`;
     }).join("")}</ol>`;
   }
@@ -81,23 +91,24 @@
       const rules = new Map((data.misconceptions || []).map(rule => [rule.id, rule]));
       container.innerHTML = `<section class="lh-ep-page"><h2 class="lh-ep-title">${title}</h2><div class="lh-ep-grid">
         <section class="lh-ep-card lh-ep-main"><h3>${bi("复习队列", "Study queue")}</h3>
-        <label class="lh-ep-field">${bi("可用时间", "Study budget")} <span data-minutes></span>
+        <label class="lh-ep-field">${bi("可用时间", "Study budget")} <span data-minutes aria-hidden="true"></span>
         <input type="range" min="0" max="480" step="5" value="${prefs.minutes}"></label>
         <div data-queue></div></section><aside class="lh-ep-card lh-ep-aside">
         <label class="lh-ep-field">${bi("考试日期", "Exam date")}<input type="date" value="${esc(prefs.date)}"></label>
-        <p data-countdown></p><div data-forecast></div></aside></div></section>`;
+        <p data-countdown role="status"></p><div data-forecast></div></aside></div></section>`;
       const range = container.querySelector('input[type="range"]'), date = container.querySelector('input[type="date"]');
       function update(includeForecast) {
         const now = Date.now(), today = new Date(now);
         const exam = prefs.date ? new Date(`${prefs.date}T00:00:00`) : today;
         const options = { blueprint, graph, overlay, examDateTs: Math.max(now, +exam), now, budgetMinutes: prefs.minutes };
         const plan = LH.examPlanner.planMinimumPath(options);
-        container.querySelector('[data-minutes]').textContent = `${prefs.minutes} min`;
+        setBudgetValue(range);
+        container.querySelector('[data-minutes]').innerHTML = bi(`${prefs.minutes} 分钟`, `${prefs.minutes} min`);
         container.querySelector('[data-queue]').innerHTML = queue(plan, items, nodes, courseId);
         if (includeForecast) {
           const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
           const days = Math.max(0, Math.round((exam - midnight) / 86400000));
-          container.querySelector('[data-countdown]').innerHTML = prefs.date ? bi(`距考试 ${days} 天`, `${days} days to exam`) : bi("按今天的记忆状态预测", "Forecast for today");
+          container.querySelector('[data-countdown]').innerHTML = prefs.date ? bi(`距考试 ${days} 天`, `${days} ${days === 1 ? "day" : "days"} to exam`) : bi("按今天的记忆状态预测", "Forecast for today");
           container.querySelector('[data-forecast]').innerHTML = forecastPanel(LH.examPlanner.computeExamReadiness(options), rules);
         }
       }

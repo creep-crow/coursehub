@@ -154,7 +154,7 @@ async function bootPhase4Window(opts) {
 }
 
 H.test("1. Focus sidebar toggle (header button & Mod+B) persists in localStorage", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const ls = H.createStorage();
   const { win, doc } = await bootPhase4Window({ localStorage: ls });
 
@@ -176,7 +176,7 @@ H.test("1. Focus sidebar toggle (header button & Mod+B) persists in localStorage
 });
 
 H.test("2. Shortcuts modal opens via '?' outside inputs, suppressed inside textarea, closes on Esc", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
   const prof = LH.store.getActiveProfile();
@@ -204,7 +204,7 @@ H.test("2. Shortcuts modal opens via '?' outside inputs, suppressed inside texta
 });
 
 H.test("3. Mod+F opens in-session find bar, counts matches, steps with Enter/Shift+Enter, closes with Esc", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -247,7 +247,7 @@ H.test("3. Mod+F opens in-session find bar, counts matches, steps with Enter/Shi
 });
 
 H.test("4. Appearance studio in Settings (openAppearance / Mod+K) keeps 3 role='tab' tabs & validates JSON import", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window({ withThemes: true });
   const LH = win.LearnHarness;
 
@@ -302,7 +302,7 @@ H.test("4. Appearance studio in Settings (openAppearance / Mod+K) keeps 3 role='
 });
 
 H.test("5. Honest 'I don't know' button in probe/check dock submits action='dont_know' without adding radio inputs", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -335,7 +335,7 @@ H.test("5. Honest 'I don't know' button in probe/check dock submits action='dont
 });
 
 H.test("6. Selection popover Cite button inserts removable citation chip into dock draft and submits citations", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -410,7 +410,7 @@ H.test("6. Selection popover Cite button inserts removable citation chip into do
 });
 
 H.test("7. Collapsible dock shows Thinking-while-reading synced with draft.thinking & expands on Enter", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -441,7 +441,7 @@ H.test("7. Collapsible dock shows Thinking-while-reading synced with draft.think
 });
 
 H.test("8. Dock keyboard walk: ArrowUp/Down walks choices+IDK without wrap, Space selects, ArrowLeft/Right adjusts confidence, Tab jumps to think box", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -490,7 +490,7 @@ H.test("8. Dock keyboard walk: ArrowUp/Down walks choices+IDK without wrap, Spac
 });
 
 H.test("9. Practice Pause renders Next Problem button and triggers agent.nextProblem on click or Enter", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -529,7 +529,7 @@ H.test("9. Practice Pause renders Next Problem button and triggers agent.nextPro
 });
 
 H.test("10. Context & cache stats bar + popover and compaction-cut divider preserve full message history", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window({ withView: true });
   const LH = win.LearnHarness;
 
@@ -578,7 +578,7 @@ H.test("10. Context & cache stats bar + popover and compaction-cut divider prese
 });
 
 H.test("the stats bar distinguishes legacy missing usage, local estimates and a later exact context", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   try {
     const { store, ui } = win.LearnHarness;
@@ -614,7 +614,7 @@ H.test("the stats bar distinguishes legacy missing usage, local estimates and a 
 });
 
 H.test("11. Monograph stream: reasoning-first, continuation divider, inline plan + zoom modal (no duplicate SVG graph nodes), Braille spinner, code copy", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window({ withView: true });
   const LH = win.LearnHarness;
 
@@ -675,7 +675,7 @@ H.test("11. Monograph stream: reasoning-first, continuation divider, inline plan
 });
 
 H.test("12. Side panel: 8-direction resize handles persist dimensions & 'Go to current step ->' switches to latest assistant thread", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const ls = H.createStorage();
   const { win, doc } = await bootPhase4Window({ localStorage: ls });
   const LH = win.LearnHarness;
@@ -726,7 +726,7 @@ H.test("12. Side panel: 8-direction resize handles persist dimensions & 'Go to c
 });
 
 H.test("13. Collapsible sessions rail & plan panel toggles work in workbench", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -749,7 +749,7 @@ H.test("13. Collapsible sessions rail & plan panel toggles work in workbench", a
 });
 
 H.test("14. LH.graphUi delegation & harness.css Phase 4 invariants", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window({ withGraphUi: true });
   await win.CourseHub.loadCourse("j1ac");
 
@@ -776,7 +776,7 @@ H.test("14. LH.graphUi delegation & harness.css Phase 4 invariants", async () =>
 });
 
 H.test("15. Mobile workbench right rail defaults collapsed, opens as slide-over drawer with scroll lock, closes on backdrop/Esc/select", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const ls = H.createStorage();
   const { win, doc } = await bootPhase4Window({ localStorage: ls });
   Object.defineProperty(win, "innerWidth", { value: 375, configurable: true });
@@ -838,7 +838,7 @@ H.test("15. Mobile workbench right rail defaults collapsed, opens as slide-over 
 });
 
 H.test("16. Mobile floating side companion sheet renders backdrop, locks scroll, and dismisses on backdrop tap", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   Object.defineProperty(win, "innerWidth", { value: 375, configurable: true });
   Object.defineProperty(win, "innerHeight", { value: 812, configurable: true });
@@ -871,7 +871,7 @@ H.test("16. Mobile floating side companion sheet renders backdrop, locks scroll,
 });
 
 H.test("17. Settings modal shows localhost + LAN gateway hint and optional read-only LAN Access URL pill in proxy mode", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window();
   const LH = win.LearnHarness;
 
@@ -907,7 +907,7 @@ H.test("17. Settings modal shows localhost + LAN gateway hint and optional read-
 });
 
 H.test("18. Touch-friendly Knowledge Graph: single-finger pan, two-finger pinch-to-zoom, and tap junction banner", async () => {
-  if (!jsdom) return;
+  if (!jsdom) H.skip("jsdom not installed");
   const { win, doc } = await bootPhase4Window({ withGraphUi: true });
   await win.CourseHub.loadCourse("j1ac");
   win.location.hash = "#/j1ac/harness-graph";

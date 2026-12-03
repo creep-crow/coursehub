@@ -16,7 +16,7 @@
 - **可插拔 AI 助教工作台（Optional LearnHarness AI Tutor）**：
   - 按 **Probe（诊断边界）→ Plan（依赖规划）→ Teach（单步推演）→ Practice（无剧透提取练习）→ Graph（概念依赖与命题图谱）** 推进学习，并支持划词**旁路追问（Side Ask）**。
   - **手写草稿板（Sketchpad）**可用来写证明、画图或保留中间步骤。支持 25%–400% 缩放、平移和展开书写，也可拖动下边缘调整内嵌画板高度。
-  - 支持接入任意 OpenAI 兼容接口（DeepSeek、SiliconFlow、OpenAI、Ollama、LM Studio、本地网关等），未配置 API Key 时对原课程站点零影响。
+  - 支持 OpenAI Chat Completions（含兼容服务）、OpenAI Responses、Anthropic Messages 和 Gemini 原生接口。完成设置后即可使用模型助教；离线课程可直接打开。
 - **本地安全网关与代码/数学复算沙盒（Optional Local Proxy & Verifier）**：
   - 仅依赖 Python 3.10+ 标准库的 `tools/harness_server.py`，将 API Key 隔离保存在系统用户目录（不进浏览器存储、不进仓库），并可选开启 `gcc` / `g++` / `Python + SymPy` 真实编译与数学复算校验（`lh_verify`）。
 
@@ -60,7 +60,7 @@ chmod +x start_harness.sh
 python3 tools/harness_server.py
 ```
 
-启动后浏览器会自动打开 `http://127.0.0.1:8765/`。常用参数：
+默认启动局域网模式，监听 `0.0.0.0:8765`。本机浏览器自动打开本机地址，其他受信设备可用终端列出的 LAN 地址访问同一份学习记录。只在本机使用时，请运行 `python3 tools/harness_server.py --local-only`，此时监听 `127.0.0.1:8765`。Windows 可用 `py -3` 替代 `python3`。
 
 ```bash
 python3 tools/harness_server.py --port 8766          # 自定义端口
@@ -120,21 +120,20 @@ python3 tools/validate.py
 
 ## 校验与测试 · Validation & Testing
 
+开发校验需要 Python 3.10+、Node.js 及 GCC/G++。从项目根目录运行下列命令，可看到每组测试的结果、跳过原因和耗时。完整的浏览器 DOM 与 IndexedDB 用例需要 `jsdom` 和 `fake-indexeddb`，工具会使用本地 `.wave-tools/node_modules` 或 `NODE_PATH` 中已有的模块。符号复算用例需要当前 Python 解释器可导入 SymPy。
+
 ```bash
-# 1. 校验核心引擎与所有注册课程的脚本完整性与括号/模板字符串平衡
-python3 tools/validate.py
+python tools/verify_all.py
+```
 
-# 2. 校验全部课程的数据结构、中英成对字段、唯一 ID 与 KaTeX 数学公式配对
-node tools/check_course.cjs --all --stats
+发布工具按公开文件清单生成 `release/coursehub-v1.0.1.zip`。归档包含 KaTeX 字体、四门课程、运行与测试工具及四份公开文档，教材、原卷和个人数据留在本机。工具只读检查既有发布检出和旧归档；若同名版本的内容不同，会保留原件并报告冲突。`--check-release` 会对照归档内各文件、在临时目录解压，再从解压后的项目运行全套校验。
 
-# 3. 运行课程内容与交互实验室回归测试
-node tools/check_content.cjs
-node tools/check_mfc.cjs
-node tools/check_ac_feedback.cjs
+```bash
+python tools/build_release.py --output-dir ./staging
+python tools/verify_all.py --check-release --release-dir ./staging
 
-# 4. 运行 AI 助教工作台（LearnHarness）与本地代理安全回归测试
-node tools/check_harness.cjs
-python3 -I tools/test_harness_server.py
+python tools/build_release.py
+python tools/verify_all.py --check-release
 ```
 
 ---

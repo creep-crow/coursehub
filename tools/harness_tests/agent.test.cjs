@@ -397,12 +397,12 @@ H.test("6. Validation failure: code_fill without knowledgePoints retries and suc
   assert.ok(chat2.lastError.message.includes("options"));
   assertAllRequestsPaired(fake2);
 
-  // Variant 3: 3 consecutive invalid calls WITH visible prose -> legitimate free fallback so learner can reply to visible prose
+  // Variant 3: 3 consecutive invalid calls WITH orphaned preamble prose -> still tool_validation error, NEVER bare free dock
   const { ctx: ctx3, LH: LH3 } = await setupEnv();
   const fake3 = H.fakeFetch((_url, _init, _body, idx) => {
     return H.sseResponse(
       H.assistantSse({
-        content: idx === 2 ? "请直接用自己的话说明带余除法的含义。" : "",
+        content: idx === 2 ? "在开始推演之前，我们先做一个简短的边界诊断：" : "",
         toolCalls: [{ id: "bad_prose_" + idx, name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Q" } }]
       })
     );
@@ -411,8 +411,9 @@ H.test("6. Validation failure: code_fill without knowledgePoints retries and suc
 
   const chat3 = await LH3.agent.startTeach({ courseId: "j1ac", goal: "G" });
   assert.equal(fake3.calls.length, 3);
-  assert.equal(chat3.status, "idle");
-  assert.equal(chat3.pending.kind, "free");
+  assert.equal(chat3.status, "error");
+  assert.equal(chat3.lastError.kind, "tool_validation");
+  assert.equal(chat3.pending, null, "orphaned prose on a rejected tool call must never produce a free dock");
   assertAllRequestsPaired(fake3);
 });
 
@@ -1679,6 +1680,325 @@ H.test("34. Validation exhaustion preserves active pending after hint, and retry
   assert.equal(fixed.pending.kind, "probe");
   assert.equal(fixed.pending.toolCallId, "p_leg_ok");
   assertAllRequestsPaired(ctx.fetch);
+});
+
+H.test("35. Lookup budget + retry bonus: 2 lookups + 2 rejected probes + valid 5th call succeeds; 3rd lookup round capped; orphaned prose + empty step errors", async () => {
+  // Variant A: 2 lookups + 2 invalid probes with orphaned prose + 3rd valid probe (5 calls total) succeeds without loop_limit
+  const { ctx, LH } = await setupEnv({ toolMode: "native" });
+  const fakeA = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0 || idx === 1) {
+      return H.sseResponse(
+        H.assistantSse({
+          reasoning: "Lookup #" + (idx + 1),
+          toolCalls: [{ id: "lk_" + idx, name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+        })
+      );
+    }
+    if (idx === 2 || idx === 3) {
+      return H.sseResponse(
+        H.assistantSse({
+          content: "在开始推演前，我们先看一个边界问题：",
+          reasoning: "Invalid probe #" + idx,
+          toolCalls: [{ id: "bad_p_" + idx, name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Missing options?" } }]
+        })
+      );
+    }
+    return H.sseResponse(
+      H.assistantSse({
+        content: "请回答下面的诊断问题：",
+        toolCalls: [{ id: "p_ok_5", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Explain Bezout?" } }]
+      })
+    );
+  });
+  ctx.fetch = fakeA;
+
+  const chatA = await LH.agent.startTeach({ courseId: "j1ac", chapterKey: "ch5", goal: "裴蜀引理" });
+  assert.equal(fakeA.calls.length, 5);
+  assert.equal(chatA.status, "idle");
+  assert.equal(chatA.lastError, null);
+  assert.equal(chatA.pending.kind, "probe");
+  assert.equal(chatA.pending.toolCallId, "p_ok_5");
+  assertAllRequestsPaired(fakeA);
+
+  // Variant B: 3rd round of lh_lookup_course hits 2-round lookup cap and forces question pose on Call 4
+  const { ctx: ctxB, LH: LHB } = await setupEnv({ toolMode: "native" });
+  const fakeB = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx <= 2) {
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [{ id: "lk3_" + idx, name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+        })
+      );
+    }
+    return H.sseResponse(
+      H.assistantSse({
+        toolCalls: [{ id: "p_after_cap", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Pose after cap?" } }]
+      })
+    );
+  });
+  ctxB.fetch = fakeB;
+
+  const chatB = await LHB.agent.startTeach({ courseId: "j1ac", chapterKey: "ch5", goal: "裴蜀引理" });
+  assert.equal(fakeB.calls.length, 4);
+  const capToolMsg = chatB.messages.find((m) => m.role === "tool" && m.toolCallId === "lk3_2");
+  assert.ok(capToolMsg && capToolMsg.content.includes("lh_lookup_course limit (2 rounds per turn) reached"));
+  assert.equal(chatB.status, "idle");
+  assert.equal(chatB.pending.toolCallId, "p_after_cap");
+  assertAllRequestsPaired(fakeB);
+
+  // Variant C: Rejected probe WITH orphaned prose followed by thinking-only empty response -> empty_response error, NEVER bare free
+  const { ctx: ctxC, LH: LHC } = await setupEnv({ toolMode: "native" });
+  const fakeC = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      return H.sseResponse(
+        H.assistantSse({
+          content: "在开始推演定义之前，先做一个简短诊断：",
+          toolCalls: [{ id: "rej_c0", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "No options?" } }]
+        })
+      );
+    }
+    return H.sseResponse(H.assistantSse({ content: "", reasoning: "Model gave up with empty content" }));
+  });
+  ctxC.fetch = fakeC;
+
+  const chatC = await LHC.agent.startTeach({ courseId: "j1ac", goal: "G" });
+  assert.equal(fakeC.calls.length, 2);
+  assert.equal(chatC.status, "error");
+  assert.equal(chatC.lastError.kind, "empty_response");
+  assert.equal(chatC.pending, null);
+  assertAllRequestsPaired(fakeC);
+});
+
+H.test("36. Real MFC integration: chapterKey:null + anchor:null resolves canonical IDs, preserves Zone 1 cache, syncs SF_DP regime, heals valid aliases, and rejects forged IDs", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { createHash } = require("node:crypto");
+  const sha = (v) => createHash("sha256").update(JSON.stringify(v), "utf8").digest("hex");
+
+  const ctx = H.createContext({ APP: { state: () => ({ langMode: "zh" }) } });
+  H.loadFiles(ctx, ["assets/core/hub.js"]);
+  const mfcDir = "courses/mfc/";
+  const chFiles = fs.readdirSync(path.join(H.ROOT, mfcDir, "chapters")).sort().map((n) => mfcDir + "chapters/" + n);
+  const extras = ["graph.js", "past_exams.js", "misconceptions.js"]
+    .filter((f) => fs.existsSync(path.join(H.ROOT, mfcDir, f)))
+    .map((f) => mfcDir + f);
+  H.loadFiles(ctx, [mfcDir + "course.js", ...chFiles, ...extras]);
+  const LH = H.loadModules(ctx, ["learner_model", "policy", "prompts", "sanitize", "llm", "store", "view", "verifier", "agent", "knowledge"]);
+  await LH.store.init({ backend: LH.store.createMemoryBackend() });
+  const profMfc = LH.store.getActiveProfile();
+  await LH.store.saveProfile({ id: profMfc.id, name: "MFC", baseUrl: "https://api.example.com/v1", model: "gemini-test", toolMode: "native" });
+  await LH.store.setKey(profMfc.id, "sk-mfc", { remember: true });
+
+  // 1. Check range goal matching ("定理 3.23–3.27 与注记 3.32–3.33" -> mfc:ch3:0a199849)
+  const rangeChat = await LH.store.createChat({
+    courseId: "mfc",
+    chapterKey: null,
+    anchor: null,
+    kind: "teach",
+    goal: "定理 3.23–3.27 与注记 3.32–3.33"
+  });
+  rangeChat.messages.push({ id: "rk1", role: "user", display: "kickoff", content: "Kick" });
+  const rangeWire = LH.agent.buildWireMessages(rangeChat, "prober");
+  assert.ok(rangeWire[0].content.includes("mfc:ch3:0a199849"), "range goal must expose canonical ID mfc:ch3:0a199849");
+
+  // 2. Real screenshot reproduction: chapterKey: null, anchor: null, goal: "定义 3.17 与 命题 3.18"
+  const fake = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      // Forged canonical-format hex ID -> must NOT be healed, must be rejected by policy.js
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [
+            {
+              id: "mfc_forged",
+              name: "lh_pose_probe",
+              arguments: {
+                targetConceptId: "mfc:ch3:deadbeef",
+                explanation: "海涅定理要求对任意趋于 x0 但不等于 x0 的序列均收敛到同一极限。",
+                format: "free",
+                transferTier: 2,
+                concept: "定义 3.17 与 命题 3.18",
+                prompt: "若仅对单调趋于 x0 的序列极限存在，能否推出函数极限存在？请给出理由。"
+              }
+            }
+          ]
+        })
+      );
+    }
+    if (idx === 1) {
+      // Unrecognized non-canonical string -> must NOT be healed, must be rejected
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [
+            {
+              id: "mfc_bogus",
+              name: "lh_pose_probe",
+              arguments: {
+                targetConceptId: "not-a-node",
+                explanation: "海涅定理要求对任意趋于 x0 但不等于 x0 的序列均收敛到同一极限。",
+                format: "free",
+                transferTier: 2,
+                concept: "定义 3.17 与 命题 3.18",
+                prompt: "若仅对单调趋于 x0 的序列极限存在，能否推出函数极限存在？请给出理由。"
+              }
+            }
+          ]
+        })
+      );
+    }
+    // Call 3: omitted targetConceptId -> healed deterministically to targetForTurn ("mfc:ch3:c34ffb54") and accepted!
+    return H.sseResponse(
+      H.assistantSse({
+        content: "我们先检验序列刻画的充要条件边界：",
+        toolCalls: [
+          {
+            id: "mfc_healed",
+            name: "lh_pose_probe",
+            arguments: {
+              explanation: "海涅定理要求对任意满足 x_n != x0 且 x_n -> x0 的序列都有 f(x_n) -> L。",
+              format: "free",
+              transferTier: 2,
+              concept: "序列极限与函数极限的关系（海涅定理）",
+              prompt: "设 f(x) = sin(1/x)，取 x_n = 1/(n*pi) 时 f(x_n) = 0，为什么仍不能推出 x -> 0 时极限为 0？"
+            }
+          }
+        ]
+      })
+    );
+  });
+  ctx.fetch = fake;
+
+  // Seed prior pass at tier 2 on mfc:ch3:c34ffb54 so node regime is SF_DP (reproducing the exact WEF vs SF_DP desync when targetForTurn was empty)
+  const priorChat = await LH.store.createChat({ courseId: "mfc", chapterKey: "ch3", goal: "Prior" });
+  priorChat.outcomes = [{ targetConceptId: "mfc:ch3:c34ffb54", outcome: "pass", transferTier: 2, at: 1 }];
+  await LH.store.saveChat(priorChat);
+
+  const chat = await LH.agent.startTeach({
+    courseId: "mfc",
+    chapterKey: null,
+    anchor: null,
+    goal: "定义 3.17 与 命题 3.18"
+  });
+  assert.equal(fake.calls.length, 3);
+  assert.equal(chat.status, "idle");
+  assert.equal(chat.pending.kind, "probe");
+  assert.equal(chat.pending.toolCallId, "mfc_healed");
+  assert.equal(chat.acceptedQuestions.at(-1).targetConceptId, "mfc:ch3:c34ffb54", "omitted targetConceptId must heal to matched goal node");
+
+  // Verify Zone 1 system message exposed mfc:ch3:c34ffb54, cross-chapter ch2 predecessor mfc:ch2:0463250f, and full-course index
+  const sys0 = fake.calls[0].body.messages[0].content;
+  assert.ok(sys0.includes("mfc:ch3:c34ffb54"), "system context must expose target canonical ID");
+  assert.ok(sys0.includes("mfc:ch2:0463250f"), "system context must expose cross-chapter ch2 predecessor ID");
+  assert.ok(sys0.includes("课程图谱节点索引 (canonical targetConceptId)"), "chapterKey:null chat must expose compact chapter-grouped canonical ID index");
+
+  // Verify Zone 3 STATE_SNAPSHOT reflected target=mfc:ch3:c34ffb54 and synchronized SF_DP regime with gateState (not WEF!)
+  const snapMsg = chat.messages.find((m) => m.stateSnapshot);
+  assert.equal(snapMsg && snapMsg.targetNodeId, "mfc:ch3:c34ffb54");
+  assert.ok(snapMsg && snapMsg.stateSnapshot.includes("target=mfc:ch3:c34ffb54"), "STATE_SNAPSHOT must show matched target node");
+  assert.ok(snapMsg.stateSnapshot.includes("regime=SF_DP"), "STATE_SNAPSHOT regime must synchronize SF_DP with gateState instead of falling back to WEF");
+  assert.equal(chat.acceptedQuestions.at(-1).regime, "SF_DP", "STATE_SNAPSHOT regime and gateState regime must match 1-to-1");
+
+  // Verify Zone 1 prefix hash stays strictly identical across live plan/bracket/summary mutations
+  const prefixBefore = sha(LH.agent.buildWireMessages(chat, "prober")[0]);
+  chat.plan = { goalTitle: "G", nodes: [{ id: "p1", title: "预备", conceptRef: "mfc:ch2:0463250f", deps: [] }] };
+  chat.bracket = { concreteGoal: "G", held: ["h"], edge: ["e"] };
+  chat.summary = "compacted";
+  chat.summaryThroughId = chat.messages[0].id;
+  const prefixAfter = sha(LH.agent.buildWireMessages(chat, "prober")[0]);
+  assert.equal(prefixBefore, prefixAfter, "Zone 1 system message must remain byte-identical across live state mutations");
+  assertAllRequestsPaired(fake);
+});
+
+H.test("37. Empty verifySpec:{} is stripped cleanly, and preDeliveryCheck failure retries with actionable hint without consuming validationRetries", async () => {
+  const ctx = H.createContext({ APP: { state: () => ({ langMode: "zh" }) } });
+  const LH = H.loadModules(ctx, ["learner_model", "policy", "prompts", "sanitize", "llm", "store", "view", "verifier", "agent"]);
+  await LH.store.init({ backend: LH.store.createMemoryBackend() });
+  const profV = LH.store.getActiveProfile();
+  await LH.store.saveProfile({ id: profV.id, name: "V", baseUrl: "https://api.example.com/v1", model: "gpt-test", toolMode: "native" });
+  await LH.store.setKey(profV.id, "sk-v", { remember: true });
+
+  // Variant A: verifySpec: {} stripped -> succeeds on Call 1 instead of failing preDeliveryCheck
+  const fakeA = H.fakeFetch(() =>
+    H.sseResponse(
+      H.assistantSse({
+        toolCalls: [
+          {
+            id: "vs_empty",
+            name: "lh_pose_probe",
+            arguments: {
+              explanation: "Committed reasoning first.",
+              concept: "c",
+              format: "free",
+              prompt: "Explain?",
+              verifySpec: {}
+            }
+          }
+        ]
+      })
+    )
+  );
+  ctx.fetch = fakeA;
+  const chatA = await LH.agent.startTeach({ courseId: "j1ac", goal: "Empty VerifySpec" });
+  assert.equal(fakeA.calls.length, 1);
+  assert.equal(chatA.status, "idle");
+  assert.equal(chatA.pending.toolCallId, "vs_empty");
+
+  // Variant B: 2 validation failures + 1 preDeliveryCheck failure + 4th call omitting verifySpec -> succeeds!
+  const fakeB = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0 || idx === 1) {
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [{ id: "val_fail_" + idx, name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "No options" } }]
+        })
+      );
+    }
+    if (idx === 2) {
+      return H.sseResponse(
+        H.assistantSse({
+          toolCalls: [
+            {
+              id: "pd_fail",
+              name: "lh_pose_probe",
+              arguments: {
+                explanation: "2 + 2 = 4.",
+                concept: "c",
+                format: "mcq",
+                prompt: "2+2=?",
+                options: ["3", "4"],
+                correctIndex: 1,
+                verifySpec: { kind: "numeric_expr", expr: "2+2", expected: 999 }
+              }
+            }
+          ]
+        })
+      );
+    }
+    return H.sseResponse(
+      H.assistantSse({
+        toolCalls: [
+          {
+            id: "pd_fixed",
+            name: "lh_pose_probe",
+            arguments: {
+              explanation: "2 + 2 = 4.",
+              concept: "c",
+              format: "mcq",
+              prompt: "2+2=?",
+              options: ["3", "4"],
+              correctIndex: 1
+            }
+          }
+        ]
+      })
+    );
+  });
+  ctx.fetch = fakeB;
+  const chatB = await LH.agent.startTeach({ courseId: "j1ac", goal: "PreDelivery Decoupled" });
+  assert.equal(fakeB.calls.length, 4);
+  const pdErrMsg = chatB.messages.find((m) => m.role === "tool" && m.toolCallId === "pd_fail");
+  assert.ok(pdErrMsg && pdErrMsg.content.includes("fix verifySpec or omit optional verifySpec"));
+  assert.equal(chatB.status, "idle");
+  assert.equal(chatB.pending.toolCallId, "pd_fixed");
+  assertAllRequestsPaired(fakeB);
 });
 
 H.run();

@@ -2355,4 +2355,234 @@ H.test("4.2 Legacy persisted questionless free dock shows recovery banner + retr
   assert.equal(doc.querySelector('.lh-dock.type-free [data-lh-action="retry-turn"]'), null, "prose-backed free dock must not inject retry button");
 });
 
+H.test("4.3 Superseded lookup/retry steps fold into .lh-superseded-trace when succeeded, while failed orphaned prose shows .is-rejected + dock recovery", async () => {
+  const env = await setupFullHarnessEnv({ currentView: "harness" });
+  const { LH, doc, renderCurrentView } = env;
+
+  // Subcase A: 2 lookups + 1 rejected probe with orphaned prose + 1 valid probe -> single clean entry with collapsed trace
+  const succeeded = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Folded Retries" });
+  succeeded.phase = "probe";
+  succeeded.status = "idle";
+  succeeded.pending = {
+    kind: "probe",
+    toolCallId: "tc_ok4",
+    toolName: "lh_pose_probe",
+    payload: { concept: "c", format: "free", prompt: "Valid question?" },
+    askedAt: 10
+  };
+  succeeded.messages = [
+    { id: "sk1", role: "user", display: "kickoff", content: "Goal" },
+    {
+      id: "sa1",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Lookup ch5",
+      toolCalls: [{ id: "tc_slk1", name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+    },
+    { id: "st1", role: "tool", toolCallId: "tc_slk1", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+    {
+      id: "sa2",
+      role: "assistant",
+      agentRole: "prober",
+      content: "",
+      reasoning: "Lookup ch2",
+      toolCalls: [{ id: "tc_slk2", name: "lh_lookup_course", arguments: { chapterKey: "ch2" } }]
+    },
+    { id: "st2", role: "tool", toolCallId: "tc_slk2", toolName: "lh_lookup_course", display: "hidden", content: "[]" },
+    {
+      id: "sa3",
+      role: "assistant",
+      agentRole: "prober",
+      content: "ORPHAN_PREAMBLE_FROM_REJECTED_STEP",
+      reasoning: "Self-correcting transferTier",
+      toolCalls: [{ id: "tc_sbad3", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Bad?" } }]
+    },
+    { id: "st3", role: "tool", toolCallId: "tc_sbad3", toolName: "lh_pose_probe", display: "hidden", content: JSON.stringify({ error: "Transfer gate" }) },
+    {
+      id: "sa4",
+      role: "assistant",
+      agentRole: "prober",
+      content: "VALID_FINAL_INTRO",
+      reasoning: "Final reasoning",
+      toolCalls: [{ id: "tc_ok4", name: "lh_pose_probe", arguments: { concept: "c", format: "free", prompt: "Valid question?" } }]
+    }
+  ];
+  await LH.store.saveChat(succeeded);
+  LH.ui.selectChat("j1ac", succeeded.id);
+  renderCurrentView();
+
+  assert.equal(doc.querySelectorAll(".lh-turn-entry").length, 1, "superseded steps fold into single primary turn entry");
+  assert.equal(doc.querySelector(".lh-step-divider"), null, "no dangling step divider before first visible step");
+  assert.equal(doc.querySelector(".lh-turn-entry.is-continuation"), null, "primary visible step is not marked is-continuation");
+  const traceEl = doc.querySelector(".lh-think-details.lh-superseded-trace");
+  assert.ok(traceEl && !traceEl.hasAttribute("open"), "collapsed .lh-superseded-trace rendered");
+  assert.ok(traceEl.textContent.includes("(3)"), "superseded trace summarizes 3 folded steps");
+  assert.equal(doc.querySelector(".lh-turn-status.is-rejected"), null, "no rejected warning banner shown when retry succeeded");
+  const streamColText = doc.querySelector(".lh-stream-col").textContent;
+  assert.ok(!streamColText.includes("ORPHAN_PREAMBLE_FROM_REJECTED_STEP"), "orphaned preamble from rejected attempt is hidden");
+  assert.ok(streamColText.includes("VALID_FINAL_INTRO"), "final valid step prose is shown");
+
+  // Subcase B: Settled failed turn where rejected step had non-empty orphaned prose -> shows .is-rejected AND .is-orphaned-prose
+  const failedOrphan = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Failed Orphan" });
+  failedOrphan.phase = "probe";
+  failedOrphan.status = "error";
+  failedOrphan.pending = null;
+  failedOrphan.lastError = { kind: "tool_validation", message: "Validation failed" };
+  failedOrphan.messages = [
+    { id: "fk1", role: "user", display: "kickoff", content: "Goal" },
+    {
+      id: "fa1",
+      role: "assistant",
+      agentRole: "prober",
+      content: "ORPHAN_FAILED_PREAMBLE",
+      reasoning: "Rejected attempt",
+      toolCalls: [{ id: "tc_fbad", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "Bad?" } }]
+    },
+    { id: "ft1", role: "tool", toolCallId: "tc_fbad", toolName: "lh_pose_probe", display: "hidden", content: JSON.stringify({ error: "Transfer gate" }) }
+  ];
+  await LH.store.saveChat(failedOrphan);
+  LH.ui.selectChat("j1ac", failedOrphan.id);
+  renderCurrentView();
+
+  assert.ok(doc.querySelector(".lh-turn-status.is-rejected"), "rejected step with orphaned prose still shows .is-rejected when turn failed");
+  assert.ok(doc.querySelector(".lh-turn-prose.is-orphaned-prose"), "orphaned prose on failed rejected step is visually muted");
+
+  // Subcase C: Legacy broken free dock with orphaned prose on rejected tool call still renders recovery banner
+  const legacyOrphanDock = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Legacy Orphan Dock" });
+  legacyOrphanDock.phase = "probe";
+  legacyOrphanDock.status = "idle";
+  legacyOrphanDock.pending = { kind: "free", toolCallId: null, toolName: null, payload: { prompt: "" }, answeredOnce: true, askedAt: 5 };
+  legacyOrphanDock.messages = failedOrphan.messages.slice();
+  await LH.store.saveChat(legacyOrphanDock);
+  LH.ui.selectChat("j1ac", legacyOrphanDock.id);
+  renderCurrentView();
+
+  assert.ok(doc.querySelector(".lh-dock.type-free .lh-free-recovery-banner"), "orphaned prose from rejected tool call does not suppress free-dock recovery banner");
+});
+
+H.test("4.4 Live SSE multi-call retry keeps single folded entry and preserves .lh-superseded-trace alongside .lh-step-think during updateDeltaDom", async () => {
+  const env = await setupFullHarnessEnv({ currentView: "harness" });
+  const { ctx, LH, doc } = env;
+
+  const chat = await LH.store.createChat({ courseId: "j1ac", chapterKey: "ch5", kind: "teach", goal: "Live Multi-Call" });
+  chat.phase = "probe";
+  chat.messages = [{ id: "lmk1", role: "user", display: "kickoff", content: "Goal" }];
+  await LH.store.saveChat(chat);
+  LH.ui.selectChat("j1ac", chat.id);
+  ctx.APP.refresh();
+
+  let releaseCall3;
+  const call3Gate = new Promise((resolve) => {
+    releaseCall3 = resolve;
+  });
+  let notifyCall3MidStream;
+  const call3MidStream = new Promise((resolve) => {
+    notifyCall3MidStream = resolve;
+  });
+
+  const enc = new TextEncoder();
+  ctx.fetch = H.fakeFetch((_url, _init, _body, idx) => {
+    if (idx === 0) {
+      return H.sseResponse(
+        H.assistantSse({
+          reasoning: "LIVE_LOOKUP_REASONING",
+          toolCalls: [{ id: "tc_live_lk", name: "lh_lookup_course", arguments: { chapterKey: "ch5" } }]
+        })
+      );
+    }
+    if (idx === 1) {
+      return H.sseResponse(
+        H.assistantSse({
+          reasoning: "LIVE_REJECTED_REASONING",
+          content: "ORPHAN_LIVE_PREAMBLE",
+          toolCalls: [{ id: "tc_live_bad", name: "lh_pose_probe", arguments: { concept: "c", format: "mcq", prompt: "No options?" } }]
+        })
+      );
+    }
+    // Call 3: stream reasoning + content chunks first, pause so we can inspect live mid-stream DOM, then emit final tool call
+    const chunk1 =
+      "data: " +
+      JSON.stringify({
+        choices: [{ delta: { reasoning_content: "LIVE_STEP3_THINK", content: "LIVE_STEP3_PROSE" }, finish_reason: null }]
+      }) +
+      "\n\n";
+    const chunk2 =
+      "data: " +
+      JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "tc_live_ok",
+                  type: "function",
+                  function: {
+                    name: "lh_pose_probe",
+                    arguments: JSON.stringify({ concept: "c", format: "free", prompt: "Live valid Q?" })
+                  }
+                }
+              ]
+            },
+            finish_reason: "tool_calls"
+          }
+        ]
+      }) +
+      "\n\ndata: [DONE]\n\n";
+    let step = 0;
+    const body = {
+      getReader() {
+        return {
+          async read() {
+            if (step === 0) {
+              step = 1;
+              return { done: false, value: enc.encode(chunk1) };
+            }
+            if (step === 1) {
+              step = 2;
+              notifyCall3MidStream();
+              await call3Gate;
+              return { done: false, value: enc.encode(chunk2) };
+            }
+            return { done: true, value: undefined };
+          }
+        };
+      }
+    };
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: (h) => (String(h).toLowerCase() === "content-type" ? "text/event-stream" : null) },
+      body
+    });
+  });
+
+  const turnPromise = LH.agent.retry(chat.id);
+  await call3MidStream;
+  await flushTicks(6);
+
+  // Inspect LIVE mid-stream DOM during Call 3!
+  assert.equal(doc.querySelectorAll(".lh-turn-entry").length, 1, "live multi-call retry keeps a single .lh-turn-entry");
+  assert.equal(doc.querySelector(".lh-step-divider"), null, "no step divider injected during live retry");
+  const liveTrace = doc.querySelector(".lh-think-details.lh-superseded-trace .lh-think-body");
+  assert.ok(liveTrace && liveTrace.textContent.includes("LIVE_LOOKUP_REASONING"), ".lh-superseded-trace keeps lookup reasoning");
+  assert.ok(liveTrace.textContent.includes("LIVE_REJECTED_REASONING"), ".lh-superseded-trace keeps rejected step reasoning");
+  assert.ok(!liveTrace.textContent.includes("LIVE_STEP3_THINK"), "updateDeltaDom must NOT overwrite .lh-superseded-trace");
+  const liveStepThink = doc.querySelector(".lh-think-details.lh-step-think .lh-think-body");
+  assert.ok(liveStepThink && liveStepThink.textContent === "LIVE_STEP3_THINK", "active step reasoning streams into .lh-step-think");
+  const liveStreamText = doc.querySelector(".lh-stream-col").textContent;
+  assert.ok(!liveStreamText.includes("ORPHAN_LIVE_PREAMBLE"), "orphaned preamble stays hidden mid-stream");
+  assert.ok(liveStreamText.includes("LIVE_STEP3_PROSE"), "active step prose streams live");
+
+  releaseCall3();
+  const settled = await turnPromise;
+  await flushTicks(6);
+  assert.equal(settled.status, "idle");
+  assert.equal(settled.pending.toolCallId, "tc_live_ok");
+  assert.equal(doc.querySelectorAll(".lh-turn-entry").length, 1, "settled DOM keeps single .lh-turn-entry");
+  assert.ok(doc.querySelector(".lh-think-details.lh-superseded-trace"), "settled DOM keeps .lh-superseded-trace");
+  assert.ok(doc.querySelector(".lh-think-details.lh-step-think .lh-think-body").textContent === "LIVE_STEP3_THINK");
+});
+
 H.run();

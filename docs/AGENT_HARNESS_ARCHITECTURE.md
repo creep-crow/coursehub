@@ -1,7 +1,7 @@
 # Agent Harness 架构设计（修订版）
 
 > 历史设计定稿于 2026-11-13。第 1–12 节保留当时的方案、分期计划与待决事项。
-> 范围：为 CourseHub 增加可接入 OpenAI 兼容 API 的实时 AI 教学层。
+> 2026-12-04 运行说明：当前接口支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini native。代理默认启用 LAN 模式，`--local-only` 可限制本机访问。详见[本地代理说明](LOCAL_GATEWAY.md)。
 > 参照：Eero Alvar《Agent Harness for Learning Things》与开源项目 `amosblomqvist/learnharness`（AGPL-3.0，本项目只借鉴方法与架构，不复制其代码）。
 > 当前发布页的模块及加载顺序见[第 13 节](#13-当前实现与模块索引)。学习模型、策略门控、手写作答与备考预测见[认知科学与学习工程设计](COGNITIVE_SCIENCE_DESIGN.md)。
 
@@ -23,7 +23,7 @@
 
 ### 1.2 非目标
 
-本方案不做以下事情：替代现有课程内容（讲义、题库、真题仍是权威来源）；做多用户或云端服务；支持 Anthropic 或 Gemini 原生协议（用户只选了 OpenAI 兼容协议，接口层留有扩展位）；做语音听写和联网检索。
+本方案不做以下事情：替代现有课程内容（讲义、题库、真题仍是权威来源）；做多用户或云端服务；做语音听写和联网检索。
 
 ### 1.3 不可破坏的约束
 
@@ -32,7 +32,7 @@
 | 双击 `index.html`（`file://`）仍能运行全部现有功能 | `ADDING_A_COURSE.md` | 手工打开 + `validate.py` |
 | 不改动任何 `courses/*` 现有数据、题目 ID、数组顺序 | 回归测试按下标取题 | `check_content.cjs` / `check_mfc.cjs` / `check_ac_feedback.cjs` |
 | Harness 脚本加载失败时，原站点零影响 | 本文档第 6 节 | 删除 `assets/harness/` 后站点照常运行 |
-| 不编造年份、题号、分值、讲义编号 | 课程内容质量底线 | 第 5.4 节护栏 |
+| 不编造年份、题号、分值、讲义编号 | self-study-course-builder 质量底线 | 第 5.4 节护栏 |
 | 让学习者补全代码时，必须同时给出对应知识点 | 用户长期偏好 | schema 必填 + 渲染层校验 |
 
 ---
@@ -81,8 +81,8 @@
 
 | 威胁 | 场景 | 对策 |
 | --- | --- | --- |
-| 跨站请求本地代理 | 你浏览的任意网站在后台 `fetch('http://127.0.0.1:8765/...')` | 每次启动生成 32 字节随机令牌，代理托管页面时注入；所有 `/api/*` 校验 `X-LH-Token`；校验 `Origin` 只允许 `http://127.0.0.1:8765` |
-| DNS 重绑定 | 恶意域名解析到 127.0.0.1 | 校验 `Host` 头必须是 `127.0.0.1:8765` 或 `localhost:8765` |
+| 跨站请求本地代理 | 你浏览的任意网站在后台 `fetch('http://127.0.0.1:8765/...')` | 每次启动生成 32 字节随机令牌，代理托管页面时注入；所有 `/api/*` 校验 `X-LH-Token`；写请求要求 Origin 与通过校验的页面 Host 和端口匹配，读请求若带 Origin 也须匹配 |
+| DNS 重绑定 | 恶意域名解析到 127.0.0.1 | 按监听模式校验 Host 和端口、客户端地址及同源请求 |
 | 代理被当跳板（SSRF） | 让代理请求内网或任意地址 | `/api/proxy` 只转发到设置里登记过的 `baseUrl` 前缀；拒绝重定向 |
 | 读取 Key | 调用 snapshot 接口，或读 localStorage | 代理模式：Key 只存在代理一侧，转发时再加 `Authorization`，任何接口都不返回 Key；直连模式：默认存 `sessionStorage`，勾选"记住"才进持久存储并显示风险提示 |
 | `file://` 共享存储 | Chrome 中所有本地 HTML 共用一个 origin | 同上；文档里建议日常使用代理模式 |
@@ -142,7 +142,7 @@ CourseHub.data("j1ac").graph = {
 };
 ```
 
-初版"同节概念按出现顺序首尾相连"的做法**取消**：出现顺序不等于依赖关系，而这些假边会作为"已掌握上下文"注入给 Teacher，可能误导教学。依赖图按离线双盲审校流程生成：子代理提取，独立子代理核对每条边的 `ref`，然后入库。课程还没有 `graph.js` 时，Harness 照常工作，只是不注入骨架上下文。
+初版"同节概念按出现顺序首尾相连"的做法**取消**：出现顺序不等于依赖关系，而这些假边会作为"已掌握上下文"注入给 Teacher，可能误导教学。依赖图按 self-study-course-builder 技能的流程生成：子代理提取，独立子代理核对每条边的 `ref`，然后入库。课程还没有 `graph.js` 时，Harness 照常工作，只是不注入骨架上下文。
 
 ### 4.4 会话记录
 
@@ -310,7 +310,7 @@ CourseHub.registerExtension({
 | `PUT /api/auth/<profileId>` | 只写不读，前端永远拿不到 Key |
 | `POST /api/run` | 默认关闭，开启后为 C/C++/Python 复算沙盒 |
 
-全部 `/api/*` 都要通过第 3.1 节的令牌、Origin、Host 三重校验。代理只监听 `127.0.0.1`，不监听 `0.0.0.0`。
+全部 `/api/*` 都受第 3.1 节的访问检查保护。代理默认监听 `0.0.0.0:8765`，可用 `--local-only` 改为 `127.0.0.1:8765`。
 
 ---
 
@@ -410,9 +410,11 @@ Practitioner 会话（不点名出题、最小提示、前置隔离、本地判�
 | 1–5 | `assets/vendor/katex/katex.min.js` → `assets/vendor/katex/contrib/auto-render.min.js` → `assets/core/hub.js` → `courses/registry.js` → `assets/core/app.js` | 本地公式渲染、课程注册与按需加载、基础页面与路由。 |
 | 6–9 | `themes.js` → `prompts.js` → `sanitize.js` → `citations.js` | 从此行起均在 `assets/harness/`。依次提供主题、角色与工具契约、渲染净化、引用解析。 |
 | 10–12 | `learner_model.js` → `policy.js` → `verifier.js` | 估计掌握与记忆、选择教学策略与校验工具门控、检查可复核题目与作答。[模型](../assets/harness/learner_model.js) · [策略](../assets/harness/policy.js) · [核验](../assets/harness/verifier.js) |
-| 13–16 | `store.js` → `llm.js` → `view.js` → `agent.js` | 持久化会话与证据，调用模型，为页面与模型分别投影会话，再调度诊断、讲授、练习和作答。[证据存储](../assets/harness/store.js) · [会话运行时](../assets/harness/agent.js) |
+| 13–16 | `store.js` → `llm.js` → `view.js` → `agent.js` | 持久化会话与证据，按 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini 原生协议调用模型，为页面与模型分别投影会话，再调度诊断、讲授、练习和作答。[证据存储](../assets/harness/store.js) · [会话运行时](../assets/harness/agent.js) |
 | 17–20 | `knowledge.js` → `exam_planner.js` → `graph_ui.js` → `sketchpad.js` | 从已完成对话提取候选命题供确认，推算考试日得分和复习闭包，展示图谱，记录与导出手写笔迹。[命题提取](../assets/harness/knowledge.js) · [规划](../assets/harness/exam_planner.js) · [手写](../assets/harness/sketchpad.js) |
 | 21–26 | `ui_mathpad.js` → `ui_modals.js` → `ui_dock.js` → `ui_workbench.js` → `ui_shell.js` → `ui.js` | 数学输入、对话框、作答坞、推演与练习工作台、外壳，最后由 UI 入口装配。[作答坞](../assets/harness/ui_dock.js) · [工作台](../assets/harness/ui_workbench.js) |
 | 27–28 | `exam_planner_ui.js` → `course_bridge.js` | 将日期和时间预算接入规划器；将课程卡片、浏览、实验及自评事件接入学习状态和锚定会话。[备考页面](../assets/harness/exam_planner_ui.js) · [课程桥接](../assets/harness/course_bridge.js) |
+
+备考规划器用 FSRS 回忆率估算有证据概念的就绪程度。最近一次作答失败时，规划器将回忆率乘以该概念的贝叶斯掌握概率，直到后续证据表明已修复。这样，刚答错一道题不会因复习时间很近而显示已准备好。[备考规划器](../assets/harness/exam_planner.js)
 
 追踪一道题时，可以从课程的 `graph.js`、`misconceptions.js` 和 `exam_blueprint.js` 查到概念、错规则与考试条目的稳定 ID，再沿 `agent` 或 `course_bridge` 查证据如何写入，最后通过 `learner_model` 和 `exam_planner` 复算页面显示。开头的 MFC 学习者示例提供了带题目、假设和中间值的完整演算。[设计指南](COGNITIVE_SCIENCE_DESIGN.md)

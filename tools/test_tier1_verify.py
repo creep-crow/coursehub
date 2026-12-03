@@ -119,7 +119,7 @@ int main(void) {
         self.assertTrue(result["compiled"])
         self.assertIn("warning", result["compileStderr"])
         flags = [w["flag"] for w in result["compileWarnings"] if w["severity"] == "warning"]
-        if shutil.which("gcc"):
+        if self.server.toolchains["gcc"]:
             self.assertIn("-Wconversion", flags)
         else:
             self.assertTrue(flags)

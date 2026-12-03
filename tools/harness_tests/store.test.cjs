@@ -581,10 +581,7 @@ H.test("subscribe events and error event on failing backend", async () => {
 
 H.test("IDB backend round-trip and re-init restores data", async () => {
   const fidb = H.tryRequire("fake-indexeddb");
-  if (!fidb) {
-    console.log("SKIP IDB backend round-trip (fake-indexeddb not installed)");
-    return;
-  }
+  if (!fidb) H.skip("fake-indexeddb not installed");
 
   const dbName = "lh-test-" + Date.now();
   const ctx1 = makeStoreCtx({ indexedDB: fidb.indexedDB, IDBKeyRange: fidb.IDBKeyRange });
@@ -609,10 +606,7 @@ H.test("IDB backend round-trip and re-init restores data", async () => {
 });
 
 H.test("BroadcastChannel sync between two contexts sharing one memory backend", async () => {
-  if (typeof BroadcastChannel === "undefined") {
-    console.log("SKIP BroadcastChannel sync (BroadcastChannel unavailable)");
-    return;
-  }
+  if (typeof BroadcastChannel === "undefined") H.skip("BroadcastChannel unavailable");
   const ctxA = makeStoreCtx({ BroadcastChannel });
   const ctxB = makeStoreCtx({ BroadcastChannel });
   const sA = ctxA.LearnHarness.store;

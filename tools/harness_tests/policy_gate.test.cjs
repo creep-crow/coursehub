@@ -207,4 +207,63 @@ H.test("practice keeps its problem across hints and waits for a learner turn aft
   assert.equal(chat.pending.toolCallId, "tc-5-0");
 });
 
+H.test("validateGate aggregates all failing gates in one call with concrete valid parameter hints", () => {
+  const canonicalNodeIds = new Set(["mfc:ch2:0463250f", "mfc:ch3:adec9b7c", "mfc:ch3:c34ffb54"]);
+  const multi = policy.validateGate("lh_pose_probe", {
+    concept: "Continuity",
+    format: "mcq",
+    transferTier: 2,
+    rung: "R3",
+    targetConceptId: "mfc:ch3:unknown",
+    options: ["Yes", "No"],
+    correctIndex: 0,
+    prompt: "Is f continuous?"
+  }, { currentRung: "R0", canonicalNodeIds });
+  assert.equal(multi.ok, false);
+  assert.match(multi.error, /Hint gate:.*R0.*R1/i);
+  assert.match(multi.error, /Transfer gate:.*"free" or "predict"/i);
+  assert.match(multi.error, /Provide a canonical targetConceptId.*mfc:ch3:adec9b7c.*mfc:ch3:c34ffb54/);
+  assert.match(multi.error, /commit/i);
+
+  const checkMulti = policy.validateGate("lh_pose_check", {
+    nodeId: "next",
+    format: "mcq",
+    transferTier: 2,
+    rung: "R4",
+    questionPhase: "predict",
+    targetConceptId: "wrong",
+    explanation: ""
+  }, { plan, unlockedNodes: new Set(), currentRung: "R0", regime: "PF", generationTurns: 2, canonicalNodeIds });
+  assert.equal(checkMulti.ok, false);
+  assert.match(checkMulti.error, /Plan gate: first/);
+  assert.match(checkMulti.error, /Hint gate:/);
+  assert.match(checkMulti.error, /PF_CONSOLIDATE:.*questionPhase: "check"/);
+  assert.match(checkMulti.error, /Transfer gate:.*"code_fill"/);
+  assert.match(checkMulti.error, /Provide a canonical targetConceptId/);
+  assert.match(checkMulti.error, /commit/i);
+});
+
+H.test("PF_CONSOLIDATE skips diagnostic lh_pose_probe after dont_know while enforcing questionPhase on checks", () => {
+  const probeRes = policy.validateGate("lh_pose_probe", {
+    concept: "Limit",
+    format: "mcq",
+    options: ["A", "B"],
+    correctIndex: 0,
+    explanation: "Check baseline limit rule.",
+    prompt: "Which statement holds?",
+    targetConceptId: "a"
+  }, { regime: "PF", action: "dont_know", generationTurns: 2, canonicalNodeIds: new Set(["a"]) });
+  assert.equal(probeRes.ok, true);
+
+  const checkRes = policy.validateGate("lh_pose_check", {
+    nodeId: "first",
+    format: "free",
+    explanation: "Worked solution.",
+    prompt: "Apply it.",
+    targetConceptId: "a"
+  }, { regime: "PF", action: "dont_know", canonicalNodeIds: new Set(["a"]) });
+  assert.equal(checkRes.ok, false);
+  assert.match(checkRes.error, /PF_CONSOLIDATE:.*questionPhase: "check"/);
+});
+
 H.run();

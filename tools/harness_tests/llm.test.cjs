@@ -943,4 +943,54 @@ H.test("JSON usage preserves exact zeros, fills missing splits and flags all-zer
   assert.deepEqual([placeholder.prompt, placeholder.completion, placeholder.contextEstimated], [6, 2, true]);
 });
 
+for (const [name, events, noDone, kind] of [
+  ["invalid packet between valid deltas", ['{"choices": incomplete', { choices: [{ delta: { content: "Third." } }] }], false, "parse"],
+  ["stream ending before a finish marker", [], true, "network"]
+]) {
+  H.test(`SSE rejects ${name} after receiving text`, async () => {
+    const { llm } = makeCtx();
+    const first = { choices: [{ delta: { content: "First. " } }] };
+    const request = llm.chat({ profile: { baseUrl: "https://relay.example/v1", model: "tutor" },
+      messages: [{ role: "user", content: "Hi" }],
+      fetchImpl: H.fakeFetch(() => H.sseResponse([first, ...events], { noDone })) });
+    await assert.rejects(request, error => error.kind === kind);
+  });
+}
+
+H.test("multiline SSE with split CRLF stops, cancels and unlocks at [DONE]", async () => {
+  const { llm } = makeCtx();
+  const enc = new TextEncoder();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      for (const chunk of ['data: {"choices":\r', '\ndata: [{"delta":{"content":"hello"}}]}\r', '\n\r', '\ndata: [DONE]\r\n\r\n']) {
+        controller.enqueue(enc.encode(chunk));
+      }
+    },
+    cancel() { cancelled = true; }
+  });
+  const result = await llm.chat({ profile: { baseUrl: "https://relay.example/v1", model: "tutor" },
+    messages: [{ role: "user", content: "Hi" }],
+    fetchImpl: H.fakeFetch(() => new Response(body, { headers: { "Content-Type": "text/event-stream" } })) });
+  assert.equal(result.content, "hello");
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+});
+
+H.test("aborting an idle SSE reader rejects and releases the underlying stream", async () => {
+  const { llm } = makeCtx();
+  const aborter = new AbortController();
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull() { queueMicrotask(() => aborter.abort()); },
+    cancel() { cancelled = true; }
+  }, { highWaterMark: 0 });
+  const request = llm.chat({ profile: { baseUrl: "https://relay.example/v1", model: "tutor" }, signal: aborter.signal,
+    messages: [{ role: "user", content: "Hi" }],
+    fetchImpl: H.fakeFetch(() => new Response(body, { headers: { "Content-Type": "text/event-stream" } })) });
+  await assert.rejects(request, error => error.kind === "aborted");
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+});
+
 H.run();

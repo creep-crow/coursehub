@@ -231,7 +231,7 @@
         .join("");
 
       const timelineHtml = filteredEv.length
-        ? `<ol class="lh-timeline" aria-label="学习证据时间线">
+        ? `<ol class="lh-timeline" ${runtime.labelAttr("aria-label", "学习证据时间线", "Learning evidence timeline")}>
             ${filteredEv
               .map((ev) => {
                 const st = derivedByRef.get(ev.nodeRef) || "unprobed";
@@ -312,7 +312,7 @@
             </div>
           </header>
 
-          <section class="lh-ev-legend-bar" aria-label="能力状态说明">
+          <section class="lh-ev-legend-bar" ${runtime.labelAttr("aria-label", "能力状态说明", "Mastery states")}>
             <div class="lh-ev-legend-item"><span class="lh-state-pill state-held">${runtime.bi("已掌握", "Solid")}</span><span>${runtime.bi("近期独立检验连续通过且把握度稳定", "Recent unassisted checks passed reliably")}</span></div>
             <div class="lh-ev-legend-item"><span class="lh-state-pill state-edge">${runtime.bi("理解边界", "Frontier")}</span><span>${runtime.bi("正处于部分正确或依赖提示的临界区", "Partial or hint-assisted frontier")}</span></div>
             <div class="lh-ev-legend-item"><span class="lh-state-pill state-repair">${runtime.bi("待修补", "Needs repair")}</span><span>${runtime.bi("近期出现关键误区或失误，建议针对性巩固", "Recent failure or misconception detected")}</span></div>
@@ -331,8 +331,8 @@
             <div class="lh-ev-filter-group">
               <label for="lhEvOrderFilter">${runtime.bi("排序", "Order")}</label>
               <select id="lhEvOrderFilter" class="lh-select">
-                <option value="desc" ${filters.order !== "asc" ? "selected" : ""}>${runtime.bi("最新优先", "Newest first")}</option>
-                <option value="asc" ${filters.order === "asc" ? "selected" : ""}>${runtime.bi("最早优先", "Oldest first")}</option>
+                ${runtime.localizedOption("desc", "最新优先", "Newest first", filters.order !== "asc")}
+                ${runtime.localizedOption("asc", "最早优先", "Oldest first", filters.order === "asc")}
               </select>
             </div>
             ${
@@ -342,7 +342,7 @@
             }
           </section>
 
-          ${conceptChips ? `<section class="lh-ev-concept-strip" aria-label="概念状态概览">${conceptChips}</section>` : ""}
+          ${conceptChips ? `<section class="lh-ev-concept-strip" ${runtime.labelAttr("aria-label", "概念状态概览", "Concept mastery overview")}>${conceptChips}</section>` : ""}
 
           <section class="lh-ev-timeline-wrap">
             ${timelineHtml}
@@ -413,6 +413,7 @@
 
     function graphNodeTitle(n) {
       if (!n) return "";
+      if (document.body?.classList.contains("lang-en") && (n.titleEn || n.labelEn)) return n.titleEn || n.labelEn;
       return n.titleZh || n.labelZh || n.title || n.titleEn || n.labelEn || n.id;
     }
 
@@ -746,8 +747,8 @@
           </div>
           ${outlineHtml}
           <div class="lh-graph-layout">
-            <div class="lh-course-svg-wrap" tabindex="0" role="region" aria-label="课程图谱，可横向滚动 / Scrollable course graph">
-              <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="课程知识依赖图">
+            <div class="lh-course-svg-wrap" tabindex="0" role="region" ${runtime.labelAttr("aria-label", "课程图谱，可横向滚动", "Scrollable course graph")}>
+              <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" role="img" ${runtime.labelAttr("aria-label", "课程知识依赖图", "Course knowledge graph")}>
                 <defs>
                   <marker id="lhCourseArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
@@ -757,7 +758,7 @@
                 ${nodesSvg}
               </svg>
             </div>
-            <aside class="lh-graph-inspector" aria-label="节点详情">
+            <aside class="lh-graph-inspector" ${runtime.labelAttr("aria-label", "节点详情", "Node details")}>
               ${inspectorHtml}
             </aside>
           </div>
@@ -804,7 +805,7 @@
         ? `<p class="lh-hint-text">${runtime.bi("完成至少一次「AI 导师推演」或「提取练习」结题后，即可在此提取个人知识命题。", "Complete at least one tutoring or practice session to extract personal propositions here.")}</p>`
         : `
           <div class="lh-extract-bar">
-            <select id="lhExtractChatSelect" class="lh-select" aria-label="选择要提取命题的会话">
+            <select id="lhExtractChatSelect" class="lh-select" ${runtime.labelAttr("aria-label", "选择要提取命题的会话", "Choose a session to extract propositions from")}>
               ${eligibleChats
                 .map(
                   (c) =>
@@ -863,7 +864,7 @@
               const srcChat = cand.chatId ? s.getChat(cand.chatId) : null;
 
               const matchOptions = [
-                `<option value="" ${!draft.matchId ? "selected" : ""}>${runtime.bi("作为全新命题入库", "Create as new proposition")}</option>`,
+                `${runtime.localizedOption("", "作为全新命题入库", "Create as new proposition", !draft.matchId)}`,
                 ...propositions.map(
                   (p) =>
                     `<option value="${runtime.esc(p.id)}" ${draft.matchId === p.id ? "selected" : ""}>${runtime.bi("合并到已有命题：", "Merge into: ")}${runtime.esc(p.title || p.id)}</option>`
@@ -901,7 +902,7 @@
                   return `
                     <span class="lh-dep-chip editable ${stateCls}" data-lh-premise-id="${runtime.esc(pid)}">
                       <span>${runtime.esc(title)}${badgeHtml}</span>
-                      <button type="button" class="lh-chip-remove" data-lh-action="remove-cand-premise" data-lh-cand-id="${runtime.esc(cand.id)}" data-lh-premise-id="${runtime.esc(pid)}" aria-label="${runtime.esc("移除前提 " + title)}" title="${runtime.esc("移除前提")}">✕</button>
+                      <button type="button" class="lh-chip-remove" data-lh-action="remove-cand-premise" data-lh-cand-id="${runtime.esc(cand.id)}" data-lh-premise-id="${runtime.esc(pid)}" ${runtime.labelAttr("aria-label", "移除前提 " + title, "Remove premise " + title)} ${runtime.labelAttr("title", "移除前提", "Remove premise")}>✕</button>
                     </span>
                   `;
                 })
@@ -974,7 +975,7 @@
                   <div class="lh-cand-premises" data-lh-cand-field="premises" data-lh-cand-id="${runtime.esc(cand.id)}">
                     <strong>${runtime.bi("引用前提：", "Premises: ")}</strong>
                     ${premiseChipsHtml || `<span class="lh-hint-text">${runtime.bi("暂无前提", "None")}</span>`}
-                    <select class="lh-select lh-premise-select" data-lh-cand-field="addPremise" data-lh-cand-id="${runtime.esc(cand.id)}" aria-label="${runtime.esc("添加前置前提")}" ${hasAddablePremise ? "" : "disabled"}>
+                    <select class="lh-select lh-premise-select" data-lh-cand-field="addPremise" data-lh-cand-id="${runtime.esc(cand.id)}" ${runtime.labelAttr("aria-label", "添加前置前提", "Add prerequisite")} ${hasAddablePremise ? "" : "disabled"}>
                       ${addPremiseOptions}
                     </select>
                   </div>
@@ -1134,7 +1135,9 @@
         panel = document.createElement("aside");
         panel.id = "lhSidePanel";
         panel.className = "lh-side-panel";
-        panel.setAttribute("aria-label", "旁路追问助手");
+        panel.setAttribute("data-lh-aria-label-zh", "旁路追问助手");
+        panel.setAttribute("data-lh-aria-label-en", "Side questions");
+        panel.setAttribute("aria-label", runtime.labelText("旁路追问助手", "Side questions"));
         document.body.appendChild(panel);
         initSideDrag(panel);
       }
@@ -1405,7 +1408,7 @@
           <div class="lh-side-head-actions">
             ${gotoCurrentBtn}
             <button type="button" class="lh-btn lh-side-dock-btn" data-lh-action="toggle-side-dock">${runtime.sidePrefs.docked ? runtime.bi("浮动", "Float") : runtime.bi("停靠", "Dock")}</button>
-            <button type="button" class="lh-btn lh-side-close-btn" data-lh-action="close-side" aria-label="关闭旁路追问">✕</button>
+            <button type="button" class="lh-btn lh-side-close-btn" data-lh-action="close-side" ${runtime.labelAttr("aria-label", "关闭旁路追问", "Close side questions")}>✕</button>
           </div>
         </div>
         ${quoteHtml}
@@ -1415,7 +1418,7 @@
           ${runtime.renderMathPreviewSlotHtml("lhSideInput", threadState.draft)}
         </div>
         <div class="lh-side-foot">
-          <textarea id="lhSideInput" class="lh-textarea" rows="2" placeholder="输入旁路问题… (Enter 发送，Shift+Enter 换行)" aria-label="旁路追问输入框">${runtime.esc(threadState.draft)}</textarea>
+          <textarea id="lhSideInput" class="lh-textarea" rows="2" ${runtime.labelAttr("placeholder", "输入旁路问题… (Enter 发送，Shift+Enter 换行)", "Enter a side question… (Enter to send, Shift+Enter for a new line)")} ${runtime.labelAttr("aria-label", "旁路追问输入框", "Side question")}>${runtime.esc(threadState.draft)}</textarea>
           ${
             threadState.streaming
               ? `<button type="button" class="lh-btn danger" data-lh-action="abort-side">${runtime.bi("停止", "Stop")}</button>`

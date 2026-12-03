@@ -534,8 +534,7 @@
       }
       const kind = normalizeKind(numMatch[1] || numMatch[2]);
       const num = numMatch[3].toLowerCase();
-      const hit =
-        (kind && index.byNumbered.get(`${kind}:${num}`)) || index.byNumOnly.get(num);
+      const hit = index.byNumbered.get(`${kind}:${num}`);
       if (hit) {
         return {
           status: "verified",
